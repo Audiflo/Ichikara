@@ -1,16 +1,16 @@
 {
   "app": "Ichikara",
   "mode": "commit",
-  "latest": "7399b1e0c44678eee7bf37334cc3906fde9e1eb8",
+  "latest": "a1bb5f6178245459fec97ea4e5800a5d04133d5c",
   "files": [
     "assets/base-C5o2DXjX.js",
     "assets/index-BCTdULeq.css",
-    "assets/index-Dd7IOUtw.js",
+    "assets/index-CL3LeCAf.js",
     "assets/render.worker-DR6GOBhB.js",
     "index.html"
   ],
   "modules": [
-    "assets/index-Dd7IOUtw.js"
+    "assets/index-CL3LeCAf.js"
   ],
-  "timestamp": 1795266754
+  "timestamp": 1796333893
 }
