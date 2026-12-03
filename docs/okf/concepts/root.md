@@ -4,10 +4,10 @@ title: Ichikara
 description: "A OneVoice song editor and TypeScript singing-synthesis library."
 source: "https://audiflo.github.io/Ichikara/docs/"
 path: /
-updated: 2026-11-21
+updated: 2026-12-03
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-11-21T13:12:57.725Z"
+  generated_at: "2026-12-03T21:38:34.401Z"
 ---
 ---
 title: "Ichikara"

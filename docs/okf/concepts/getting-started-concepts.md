@@ -4,10 +4,10 @@ title: "Core Concepts"
 description: "Understand how Ichikara produces singing voice audio"
 source: "https://audiflo.github.io/Ichikara/docs/getting-started/concepts/"
 path: /getting-started/concepts/
-updated: 2026-11-21
+updated: 2026-12-03
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-11-21T13:12:57.723Z"
+  generated_at: "2026-12-03T21:38:34.398Z"
 ---
 ---
 title: "Core Concepts"
