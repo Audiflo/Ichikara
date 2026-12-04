@@ -4,10 +4,10 @@ title: Installation
 description: "Install Ichikara via npm or use it directly in the browser"
 source: "https://audiflo.github.io/Ichikara/docs/getting-started/installation/"
 path: /getting-started/installation/
-updated: 2026-12-03
+updated: 2026-12-04
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-12-03T23:07:02.069Z"
+  generated_at: "2026-12-04T10:33:25.994Z"
 ---
 ---
 title: "Installation"

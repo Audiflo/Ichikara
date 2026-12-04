@@ -4,10 +4,10 @@ title: "Native projects"
 description: "Create, validate, save, and render multi-track Ichikara songs."
 source: "https://audiflo.github.io/Ichikara/docs/api/projects/"
 path: /api/projects/
-updated: 2026-12-03
+updated: 2026-12-04
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-12-03T23:07:02.068Z"
+  generated_at: "2026-12-04T10:33:25.992Z"
 ---
 ---
 title: "Native projects"

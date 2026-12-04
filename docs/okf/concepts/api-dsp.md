@@ -4,10 +4,10 @@ title: "DSP Primitives"
 description: "Low-level digital signal processing components"
 source: "https://audiflo.github.io/Ichikara/docs/api/dsp/"
 path: /api/dsp/
-updated: 2026-12-03
+updated: 2026-12-04
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-12-03T23:07:02.067Z"
+  generated_at: "2026-12-04T10:33:25.990Z"
 ---
 ---
 title: "DSP Primitives"

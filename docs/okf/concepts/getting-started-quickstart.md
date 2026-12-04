@@ -4,10 +4,10 @@ title: "Quick Start"
 description: "Render a phrase to WAV and play it in the browser."
 source: "https://audiflo.github.io/Ichikara/docs/getting-started/quickstart/"
 path: /getting-started/quickstart/
-updated: 2026-12-03
+updated: 2026-12-04
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-12-03T23:07:02.070Z"
+  generated_at: "2026-12-04T10:33:25.994Z"
 ---
 ---
 title: "Quick Start"

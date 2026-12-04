@@ -4,10 +4,10 @@ title: Renderer
 description: "How the synthesis engine produces audio from a score"
 source: "https://audiflo.github.io/Ichikara/docs/guide/renderer/"
 path: /guide/renderer/
-updated: 2026-12-03
+updated: 2026-12-04
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-12-03T23:07:02.071Z"
+  generated_at: "2026-12-04T10:33:25.995Z"
 ---
 ---
 title: "Renderer"
