@@ -85,6 +85,22 @@ describe("appendProject", () => {
     expect(() => validateProject(target)).not.toThrow();
   });
 
+  it("bakes source voice defaults into appended track parameters", () => {
+    const target = noteProject("Target", "Lead").project;
+    target.voiceDefaults = { gender: -0.5 };
+
+    const source = noteProject("Source", "Guest", { part: false }).project;
+    source.voiceDefaults = { breathiness: 0.2, tension: 0.8 };
+    const sourceTrack = elementAt(source.tracks, 0);
+    sourceTrack.parameters = { tension: 0.3 };
+    addPart(sourceTrack, "Verse", 0, 480, () => "part-1");
+
+    appendProject(target, source, idFactory("merged"));
+
+    const appended = elementAt(target.tracks, 1);
+    expect(appended.parameters).toEqual({ breathiness: 0.2, tension: 0.3 });
+  });
+
   it("appends every part of a track at the project end", () => {
     const target = noteProject("Target", "Lead").project;
     const source = noteProject("Source", "Guest", { part: false }).project;

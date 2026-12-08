@@ -1,6 +1,7 @@
 import type { PitchBend } from "../core/types";
 import { TempoMap } from "../core/timing";
 import { elementAt } from "../core/validation";
+import { resolveVoiceParameters } from "../voices";
 import { validateProject } from "./validation";
 import type { IdFactory, Project, ProjectNote, VocalPart } from "./types";
 
@@ -61,6 +62,7 @@ export function appendProject(target: Project, source: Project, id: IdFactory): 
     const track = structuredClone(sourceTrack);
     track.id = id();
     track.name = uniqueName(sourceTrack.name, usedNames);
+    track.parameters = resolveVoiceParameters(source.voiceDefaults, sourceTrack.parameters);
     track.parts = [];
 
     for (const sourcePart of sourceTrack.parts) {

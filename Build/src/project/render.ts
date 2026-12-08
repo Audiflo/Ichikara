@@ -1,7 +1,7 @@
 import type { AudioChunk, Note, VoiceConfig } from "../core/types";
 import { elementAt, integerInRange } from "../core/validation";
 import { streamScore } from "../synth/stream";
-import { scaleVoice } from "../voices";
+import { resolveVoiceParameters, scaleVoice } from "../voices";
 import { validateProject } from "./validation";
 import type { Project, VocalTrack } from "./types";
 
@@ -51,7 +51,8 @@ export async function* streamProject(
   const producers = activeTracks.flatMap((track) => {
     const notes = track.parts.flatMap((part) => part.notes.map((note) => ({ ...note, tick: part.tick + note.tick })));
     if (notes.length === 0) return [];
-    const voice = { ...scaleVoice(track.voice, track.parameters), sampleRate, channels: 1 as const };
+    const parameters = resolveVoiceParameters(project.voiceDefaults, track.parameters);
+    const voice = { ...scaleVoice(track.voice, parameters), sampleRate, channels: 1 as const };
     return [
       {
         track,

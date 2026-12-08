@@ -18,6 +18,25 @@ describe("native projects", () => {
       expect(() => serializeProject(project)).toThrow(/parameters/i);
     },
   );
+
+  it("round trips sparse project voice defaults", () => {
+    const id = ids();
+    const project = createProject("Song", id);
+    project.voiceDefaults = { gender: 0.25, breathiness: 0.4 };
+    addTrack(project, "Lead", chitoseChika, "jp", id);
+
+    const restored = parseProject(serializeProject(project));
+    expect(restored.voiceDefaults).toEqual({ gender: 0.25, breathiness: 0.4 });
+  });
+
+  it("rejects invalid project voice defaults", () => {
+    const id = ids();
+    const project = createProject("Song", id);
+    addTrack(project, "Lead", chitoseChika, "jp", id);
+    project.voiceDefaults = { gender: 2 };
+
+    expect(() => serializeProject(project)).toThrow(/voiceDefaults|parameters/i);
+  });
   it("creates independent tracks, parts, voices, and stable note identities", () => {
     const id = ids();
     const project = createProject("Song", id);

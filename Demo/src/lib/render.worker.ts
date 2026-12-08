@@ -1,4 +1,4 @@
-import { scaleVoice, streamScore, streamProject, type VoiceConfig } from "@audiflo/ichikara";
+import { resolveVoiceParameters, scaleVoice, streamScore, streamProject, type VoiceConfig } from "@audiflo/ichikara";
 import {
   RENDER_QUEUE_CAPACITY,
   type RenderJob,
@@ -47,7 +47,9 @@ async function runJob(job: RenderJob): Promise<void> {
     const sampleRate = "project" in job ? (job.sampleRate ?? 44100) : undefined;
     const voiceForTrack = (track: { id: string; voice: VoiceConfig; parameters: VoiceParameters }): VoiceConfig => {
       const override = overrides.get(track.id);
-      const scaled = scaleVoice(override?.baseVoice ?? track.voice, override?.parameters ?? track.parameters);
+      const defaults = "project" in job ? job.project.voiceDefaults : undefined;
+      const parameters = resolveVoiceParameters(defaults, override?.parameters ?? track.parameters);
+      const scaled = scaleVoice(override?.baseVoice ?? track.voice, parameters);
       return { ...scaled, sampleRate: sampleRate ?? scaled.sampleRate, channels: 1 as const };
     };
     const stream =

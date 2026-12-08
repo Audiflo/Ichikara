@@ -20,6 +20,7 @@
     StreamPlayer,
     TempoMap,
     scaleVoice,
+    resolveVoiceParameters,
     getLanguage,
     listLanguages,
     type Project,
@@ -231,14 +232,16 @@
 
   function liveVoice(track: VocalTrack, sampleRate: number): VoiceConfig {
     const current = project.tracks.find((candidate) => candidate.id === track.id) ?? track;
-    return { ...scaleVoice(current.voice, current.parameters), sampleRate, channels: 1 as const };
+    const parameters = resolveVoiceParameters(project.voiceDefaults, current.parameters);
+    return { ...scaleVoice(current.voice, parameters), sampleRate, channels: 1 as const };
   }
 
   function pushVoiceUpdate(trackId: string): void {
     const target = project.tracks.find((track) => track.id === trackId);
     const stream = currentStream;
     if (!target || !stream) return;
-    stream.updateVoice(trackId, $state.snapshot(target.voice), $state.snapshot(target.parameters));
+    const parameters = resolveVoiceParameters(project.voiceDefaults, target.parameters);
+    stream.updateVoice(trackId, $state.snapshot(target.voice), $state.snapshot(parameters));
   }
 
   async function handlePlay(): Promise<void> {

@@ -60,6 +60,58 @@ describe("song rendering", () => {
     expect(chunks.every((chunk) => chunk.channels === 1)).toBe(true);
   });
 
+  it("applies project voice defaults when a track has no override", async () => {
+    let next = 0;
+    const id = () => `defaults-${next++}`;
+    const withProjectDefaults = createProject("Song", id);
+    withProjectDefaults.voiceDefaults = { breathiness: 0.1, tension: 0.9 };
+    const trackA = addTrack(withProjectDefaults, "Lead", buildVoice(), "jp", id);
+    const partA = addPart(trackA, "Verse", 0, 480, id);
+    partA.notes.push({ id: id(), tick: 0, length: 96, lyric: "a", noteNum: 60 });
+
+    const withTrackParams = createProject("Song", id);
+    const trackB = addTrack(withTrackParams, "Lead", buildVoice(), "jp", id);
+    trackB.parameters = { breathiness: 0.1, tension: 0.9 };
+    const partB = addPart(trackB, "Verse", 0, 480, id);
+    partB.notes.push({ id: id(), tick: 0, length: 96, lyric: "a", noteNum: 60 });
+
+    const defaultsChunks: AudioChunk[] = [];
+    for await (const chunk of streamProject(withProjectDefaults, 8000, { applyMix: false })) defaultsChunks.push(chunk);
+    const trackChunks: AudioChunk[] = [];
+    for await (const chunk of streamProject(withTrackParams, 8000, { applyMix: false })) trackChunks.push(chunk);
+
+    expect(defaultsChunks).toHaveLength(trackChunks.length);
+    expect(Array.from(elementAt(elementAt(defaultsChunks, 0).data, 0))).toEqual(
+      Array.from(elementAt(elementAt(trackChunks, 0).data, 0)),
+    );
+  });
+
+  it("lets track voice parameters override project defaults", async () => {
+    let next = 0;
+    const id = () => `override-${next++}`;
+    const project = createProject("Song", id);
+    project.voiceDefaults = { breathiness: 0.1, tension: 0.9 };
+    const track = addTrack(project, "Lead", buildVoice(), "jp", id);
+    track.parameters = { breathiness: 1, tension: 0.1 };
+    const part = addPart(track, "Verse", 0, 480, id);
+    part.notes.push({ id: id(), tick: 0, length: 96, lyric: "a", noteNum: 60 });
+
+    const overridden: AudioChunk[] = [];
+    for await (const chunk of streamProject(project, 8000, { applyMix: false })) overridden.push(chunk);
+
+    const defaultsOnly = createProject("Song", id);
+    defaultsOnly.voiceDefaults = { breathiness: 0.1, tension: 0.9 };
+    const defaultTrack = addTrack(defaultsOnly, "Lead", buildVoice(), "jp", id);
+    const defaultPart = addPart(defaultTrack, "Verse", 0, 480, id);
+    defaultPart.notes.push({ id: id(), tick: 0, length: 96, lyric: "a", noteNum: 60 });
+    const baseline: AudioChunk[] = [];
+    for await (const chunk of streamProject(defaultsOnly, 8000, { applyMix: false })) baseline.push(chunk);
+
+    expect(Array.from(elementAt(elementAt(overridden, 0).data, 0))).not.toEqual(
+      Array.from(elementAt(elementAt(baseline, 0).data, 0)),
+    );
+  });
+
   it("continues a dash across contiguous parts of one track", async () => {
     let next = 0;
     const id = () => `cross-${next++}`;
