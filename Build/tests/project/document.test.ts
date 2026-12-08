@@ -18,6 +18,25 @@ describe("native projects", () => {
       expect(() => serializeProject(project)).toThrow(/parameters/i);
     },
   );
+
+  it("round trips sparse project voice defaults", () => {
+    const id = ids();
+    const project = createProject("Song", id);
+    project.voiceDefaults = { gender: 0.25, breathiness: 0.4 };
+    addTrack(project, "Lead", chitoseChika, "jp", id);
+
+    const restored = parseProject(serializeProject(project));
+    expect(restored.voiceDefaults).toEqual({ gender: 0.25, breathiness: 0.4 });
+  });
+
+  it("rejects invalid project voice defaults", () => {
+    const id = ids();
+    const project = createProject("Song", id);
+    addTrack(project, "Lead", chitoseChika, "jp", id);
+    project.voiceDefaults = { gender: 2 };
+
+    expect(() => serializeProject(project)).toThrow(/voiceDefaults|parameters/i);
+  });
   it("creates independent tracks, parts, voices, and stable note identities", () => {
     const id = ids();
     const project = createProject("Song", id);
@@ -61,6 +80,21 @@ describe("native projects", () => {
     track.solo = true;
     project.meters.push({ tick: 3840, numerator: 3, denominator: 4 });
     expect(parseProject(serializeProject(project))).toEqual(project);
+  });
+
+  it("preserves distinct track languages and aliases through a document round trip", () => {
+    const id = ids();
+    const project = createProject("Multilingual", id);
+    const first = addTrack(project, "Japanese", chitoseChika, "ja", id);
+    const second = addTrack(project, "English", chitoseChika, "en", id);
+    const third = addTrack(project, "Mandarin", chitoseChika, "cmn", id);
+    addPart(first, "Verse", 0, 480, id);
+    addPart(second, "Verse", 0, 480, id);
+    addPart(third, "Verse", 0, 480, id);
+
+    const restored = parseProject(serializeProject(project));
+    expect(restored.tracks.map((track) => track.language)).toEqual(["ja", "en", "cmn"]);
+    expect(restored).toEqual(project);
   });
 
   it("materializes implicit note positions without losing score resolution", () => {

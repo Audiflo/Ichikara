@@ -1,11 +1,11 @@
 import type { Note, TempoEvent, VoiceConfig } from "../core/types";
-import type { scaleVoice } from "../voices";
+import type { VoiceParameters } from "../voices";
 
 /** Host-supplied identity source; IDs must be unique within a document. */
 export type IdFactory = () => string;
 
-/** Per-track OneVoice controls, applied to the stored base voice during rendering. */
-export type VoiceParameters = Parameters<typeof scaleVoice>[1];
+/** Per-track OneVoice controls; sparse overrides merged over project voice defaults during rendering. */
+export type { VoiceParameters } from "../voices";
 
 /** A note with stable identity and a tick position relative to its owning part. */
 export interface ProjectNote extends Note {
@@ -52,5 +52,7 @@ export interface Project {
   resolution: number;
   tempos: TempoEvent[];
   meters: MeterEvent[];
+  /** Sparse voice defaults applied when a track does not override a parameter. */
+  voiceDefaults?: VoiceParameters;
   tracks: VocalTrack[];
 }

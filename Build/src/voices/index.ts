@@ -68,23 +68,29 @@ function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
-export function scaleVoice(
-  voice: VoiceConfig,
-  params: {
-    gender?: number;
-    breathiness?: number;
-    tension?: number;
-    brightness?: number;
-    vibratoAmount?: number;
-    oq?: number;
-    sq?: number;
-    shimmer?: number;
-    fScale?: number;
-    fShift?: number;
-    vRate?: number;
-    vAttack?: number;
-  },
-): VoiceConfig {
+export type VoiceParameters = {
+  gender?: number;
+  breathiness?: number;
+  tension?: number;
+  brightness?: number;
+  vibratoAmount?: number;
+  oq?: number;
+  sq?: number;
+  shimmer?: number;
+  fScale?: number;
+  fShift?: number;
+  vRate?: number;
+  vAttack?: number;
+};
+
+export function resolveVoiceParameters(
+  defaults: VoiceParameters | undefined,
+  overrides: VoiceParameters | undefined,
+): VoiceParameters {
+  return { ...(defaults ?? {}), ...(overrides ?? {}) };
+}
+
+export function scaleVoice(voice: VoiceConfig, params: VoiceParameters): VoiceConfig {
   const {
     gender = 0,
     breathiness = 0.5,

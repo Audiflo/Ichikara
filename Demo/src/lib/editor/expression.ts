@@ -1,9 +1,10 @@
 /** Per-note controls supported by the expression editor. */
-export type Expression = "intensity" | "velocity";
+export type Expression = "intensity" | "modulation" | "velocity";
 
 /** Names, limits, and defaults shared by bar painting and numeric editing. */
 export const expressions: readonly { key: Expression; name: string; maximum: number; fallback: number; unit: string }[] = [
   { key: "intensity", name: "Intensity", maximum: 200, fallback: 100, unit: "%" },
+  { key: "modulation", name: "Modulation", maximum: 100, fallback: 0, unit: "" },
   { key: "velocity", name: "Velocity", maximum: 127, fallback: 100, unit: "/ 127" },
 ];
 
