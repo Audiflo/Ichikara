@@ -7,7 +7,7 @@ path: /api/projects/
 updated: 2026-12-08
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-12-08T07:42:49.986Z"
+  generated_at: "2026-12-08T07:43:36.212Z"
 ---
 ---
 title: "Native projects"
