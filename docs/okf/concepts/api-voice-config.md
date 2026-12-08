@@ -4,10 +4,10 @@ title: "VoiceConfig Reference"
 description: "Complete reference for all VoiceConfig parameters and their perceptual effects"
 source: "https://audiflo.github.io/Ichikara/docs/api/voice-config/"
 path: /api/voice-config/
-updated: 2026-12-04
+updated: 2026-12-08
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-12-04T10:37:34.916Z"
+  generated_at: "2026-12-08T07:42:49.987Z"
 ---
 ---
 title: "VoiceConfig Reference"

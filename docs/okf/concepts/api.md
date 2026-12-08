@@ -4,10 +4,10 @@ title: "API Reference"
 description: "Public types and functions for synthesis, projects, playback, and score conversion."
 source: "https://audiflo.github.io/Ichikara/docs/api/"
 path: /api/
-updated: 2026-12-04
+updated: 2026-12-08
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-12-04T10:37:34.915Z"
+  generated_at: "2026-12-08T07:42:49.986Z"
 ---
 ---
 title: "API Reference"

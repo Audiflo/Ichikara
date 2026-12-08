@@ -4,10 +4,10 @@ title: "Song editor"
 description: "Arrange vocal tracks, edit notes and expression, and save or render a song."
 source: "https://audiflo.github.io/Ichikara/docs/guide/editor/"
 path: /guide/editor/
-updated: 2026-12-04
+updated: 2026-12-08
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-12-04T10:37:34.919Z"
+  generated_at: "2026-12-08T07:42:49.990Z"
 ---
 ---
 title: "Song editor"

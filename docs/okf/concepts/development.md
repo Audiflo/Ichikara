@@ -3,10 +3,10 @@ type: concept
 title: "Development checks"
 source: "https://audiflo.github.io/Ichikara/docs/development/"
 path: /development/
-updated: 2026-12-04
+updated: 2026-12-08
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-12-04T10:37:34.917Z"
+  generated_at: "2026-12-08T07:42:49.987Z"
 ---
 # Development checks
 

@@ -4,10 +4,10 @@ title: Languages
 description: "Built-in language support and how to add custom languages"
 source: "https://audiflo.github.io/Ichikara/docs/guide/languages/"
 path: /guide/languages/
-updated: 2026-12-04
+updated: 2026-12-08
 okf:
   generated_by: "@docmd/plugin-okf"
-  generated_at: "2026-12-04T10:37:34.919Z"
+  generated_at: "2026-12-08T07:42:49.990Z"
 ---
 ---
 title: "Languages"
