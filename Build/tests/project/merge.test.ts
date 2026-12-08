@@ -85,6 +85,8 @@ describe("appendProject", () => {
     expect(() => validateProject(target)).not.toThrow();
   });
 
+
+
   it("bakes source voice defaults into appended track parameters", () => {
     const target = noteProject("Target", "Lead").project;
     target.voiceDefaults = { gender: -0.5 };

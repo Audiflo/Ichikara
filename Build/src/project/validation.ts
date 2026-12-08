@@ -63,6 +63,20 @@ function validateVoiceParameters(value: unknown, path: string): void {
   for (const key of ["vRate", "vAttack"]) optionalNumber(params, key, path, 0);
 }
 
+function validatePitchBend(value: unknown, path: string, maxTick: number): void {
+  const pitch = object(value, path);
+  const ticks = array(pitch["ticks"], `${path}.ticks`);
+  const values = array(pitch["values"], `${path}.values`);
+  if (ticks.length !== values.length) throw new RangeError(`${path}.ticks and ${path}.values must have equal lengths`);
+  let previous = -1;
+  for (const [index, coordinate] of ticks.entries()) {
+    const point = number(coordinate, `${path}.tick`, 0, maxTick);
+    if (point <= previous) throw new RangeError(`${path}.ticks must be strictly increasing`);
+    previous = point;
+    number(values[index], `${path}.value`, -MAX_MIDI_NOTE, MAX_MIDI_NOTE);
+  }
+}
+
 function validateNote(value: unknown, partLength: number, identity: (value: unknown) => void): void {
   const note = object(value, "note");
   identity(note["id"]);
@@ -83,17 +97,7 @@ function validateNote(value: unknown, partLength: number, identity: (value: unkn
     for (const key of ["rate", "depth", "attack"]) optionalNumber(vibrato, key, "note.vibratoOverride", 0);
   }
   if (Object.hasOwn(note, "pitchBend")) {
-    const pitch = object(note["pitchBend"], "note.pitchBend");
-    const ticks = array(pitch["ticks"], "pitch ticks");
-    const values = array(pitch["values"], "pitch values");
-    if (ticks.length !== values.length) throw new RangeError("Pitch ticks and values must have equal lengths");
-    let previous = -1;
-    for (const [index, coordinate] of ticks.entries()) {
-      const point = number(coordinate, "pitch tick", 0, length);
-      if (point <= previous) throw new RangeError("Pitch ticks must be strictly increasing");
-      previous = point;
-      number(values[index], "pitch value", -MAX_MIDI_NOTE, MAX_MIDI_NOTE);
-    }
+    validatePitchBend(note["pitchBend"], "note.pitchBend", length);
   }
 }
 

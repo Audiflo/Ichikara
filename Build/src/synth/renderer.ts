@@ -481,7 +481,7 @@ export function renderPhonemes(
     }
 
     const vibGain = i < vibAttackSamp ? i / vibAttackSamp : 1;
-    const pitchTick = note.pitchBend && timing ? timing.tickAtSample(Math.max(0, i - extraSamples)) : (i / noteLen) * note.length;
+    const pitchTick = timing ? timing.tickAtSample(Math.max(0, i - extraSamples)) : (i / noteLen) * note.length;
     const pitchBendSemitones = interpolatePitchBend(note.pitchBend, pitchTick);
     const vibCents = Math.sin((2 * Math.PI * vibRate * i) / sr) * vibDepth * vibGain;
     const accentCents = (note.pitchAccent ?? 0) * 100;
