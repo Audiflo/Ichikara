@@ -1,14 +1,12 @@
 import { elementAt, finiteInRange, integerInRange } from "../core/validation";
 import type { MeterEvent } from "./types";
 
-/** One-based musical location with fractional ticks inside a beat. */
 export interface MusicalPosition {
   bar: number;
   beat: number;
   tickInBeat: number;
 }
 
-/** Absolute beat line for a timeline ruler. */
 export interface BeatLine {
   tick: number;
   bar: number;
@@ -21,11 +19,9 @@ interface Segment extends MeterEvent {
   barTicks: number;
 }
 
-/** Immutable meter map. A meter change starts a new bar, including changes inside a prior bar. */
 export class MeterMap {
   private readonly segments: Segment[] = [];
 
-  /** Build a sorted meter snapshot; default to 4/4 and reject invalid or duplicate events. */
   constructor(events: readonly MeterEvent[], resolution: number) {
     integerInRange(resolution, "resolution", 1);
     const sorted = events.map((event) => ({ ...event })).sort((a, b) => a.tick - b.tick);
@@ -54,7 +50,6 @@ export class MeterMap {
     return elementAt(this.segments, low);
   }
 
-  /** Convert a nonnegative tick to a one-based bar and beat; invalid coordinates throw. */
   positionAt(tick: number): MusicalPosition {
     finiteInRange(tick, "tick", 0, Number.MAX_SAFE_INTEGER);
     const segment = this.segmentAt(tick, "tick");
@@ -67,14 +62,12 @@ export class MeterMap {
     };
   }
 
-  /** Return the absolute start tick of a one-based bar; invalid or unrepresentable positions throw. */
   tickAtBar(bar: number): number {
     integerInRange(bar, "bar", 1);
     const segment = this.segmentAt(bar, "bar");
     return finiteInRange(segment.tick + (bar - segment.bar) * segment.barTicks, "bar tick", 0, Number.MAX_SAFE_INTEGER);
   }
 
-  /** Enumerate beat lines in an inclusive viewport range; reversed or oversized ranges throw. */
   grid(start: number, end: number): BeatLine[] {
     finiteInRange(start, "grid start", 0, Number.MAX_SAFE_INTEGER);
     finiteInRange(end, "grid end", start, Number.MAX_SAFE_INTEGER);

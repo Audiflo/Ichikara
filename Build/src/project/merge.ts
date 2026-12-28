@@ -3,12 +3,16 @@ import { TempoMap } from "../core/timing";
 import { elementAt } from "../core/validation";
 import { resolveVoiceParameters } from "../voices";
 import { validateProject } from "./validation";
-import type { IdFactory, Project, ProjectNote, VocalPart } from "./types";
+import type { AudioTrack, IdFactory, Project, ProjectNote, VocalPart, VocalTrack } from "./types";
 
 function projectEnd(project: Project): number {
   let end = 0;
   for (const track of project.tracks) {
-    for (const part of track.parts) end = Math.max(end, part.tick + part.length);
+    if (track.kind === "audio") {
+      for (const clip of track.clips) end = Math.max(end, clip.tick + clip.length);
+    } else {
+      for (const part of track.parts) end = Math.max(end, part.tick + part.length);
+    }
   }
   return end;
 }
@@ -25,7 +29,6 @@ function uniqueName(name: string, used: Set<string>): string {
   return result;
 }
 
-/** Rescale pitch points to the note's new length and drop collisions from rounding. */
 function retimePitchBend(bend: PitchBend, sourceLength: number, targetLength: number): PitchBend {
   const scale = targetLength / sourceLength;
   const ticks: number[] = [];
@@ -39,13 +42,6 @@ function retimePitchBend(bend: PitchBend, sourceLength: number, targetLength: nu
   return { ticks, values };
 }
 
-/** Append a project's tracks after the target's last part.
- *
- *  Source timing is converted through real time so tempo and resolution changes
- *  preserve note placement and duration. The target's timeline, voice settings,
- *  and mix controls stay untouched. Both projects remain valid on return; IDs are
- *  regenerated and duplicate track names are disambiguated.
- */
 export function appendProject(target: Project, source: Project, id: IdFactory): Project {
   validateProject(target);
   validateProject(source);
@@ -59,11 +55,30 @@ export function appendProject(target: Project, source: Project, id: IdFactory): 
   const usedNames = new Set(target.tracks.map((track) => track.name));
 
   for (const sourceTrack of source.tracks) {
-    const track = structuredClone(sourceTrack);
-    track.id = id();
-    track.name = uniqueName(sourceTrack.name, usedNames);
-    track.parameters = resolveVoiceParameters(source.voiceDefaults, sourceTrack.parameters);
-    track.parts = [];
+    if (sourceTrack.kind === "audio") {
+      const track: AudioTrack = {
+        ...structuredClone(sourceTrack),
+        id: id(),
+        name: uniqueName(sourceTrack.name, usedNames),
+        clips: [],
+      };
+      for (const clip of sourceTrack.clips) {
+        const start = relativeTick(clip.tick);
+        const length = Math.max(1, relativeTick(clip.tick + clip.length) - start);
+        track.clips.push({ ...structuredClone(clip), id: id(), tick: appendTick + start, length });
+      }
+      target.version = 2;
+      target.tracks.push(track);
+      continue;
+    }
+
+    const track: VocalTrack = {
+      ...structuredClone(sourceTrack),
+      id: id(),
+      name: uniqueName(sourceTrack.name, usedNames),
+      parameters: resolveVoiceParameters(source.voiceDefaults, sourceTrack.parameters),
+      parts: [],
+    };
 
     for (const sourcePart of sourceTrack.parts) {
       const partOffset = relativeTick(sourcePart.tick);

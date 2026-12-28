@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { addPart, addTrack, chitoseChika, createProject } from "@audiflo/ichikara";
-import { applyTrackLanguages, detectProjectLanguages, setTrackLanguage } from "../../src/lib/editor/tracks.ts";
+import { addAudioClip, addAudioTrack, addPart, addTrack, chitoseChika, createProject, isVocalTrack } from "@audiflo/ichikara";
+import { applyTrackLanguages, detectProjectLanguages, projectEndTick, setTrackLanguage } from "../../src/lib/editor/tracks.ts";
 
 let nextId = 0;
 const id = (): string => `id-${++nextId}`;
@@ -40,5 +40,32 @@ await it("applies only the languages provided by the import picker", () => {
   addTrack(project, "Three", chitoseChika, "jp", id);
 
   applyTrackLanguages(project, ["en", "zh"]);
-  assert.deepEqual(project.tracks.map((track) => track.language), ["en", "zh", "jp"]);
+  assert.deepEqual(
+    project.tracks.map((track) => (isVocalTrack(track) ? track.language : "")),
+    ["en", "zh", "jp"],
+  );
+});
+
+await it("skips audio tracks for language edits and detects their empty language", () => {
+  const project = createProject("Song", id);
+  const vocal = addTrack(project, "Lead", chitoseChika, "jp", id);
+  const audio = addAudioTrack(project, "Backing", id);
+  addAudioClip(audio, "Beat", "beat.wav", 0, 480, id);
+
+  assert.deepEqual(detectProjectLanguages(project), ["jp", ""]);
+  assert.equal(setTrackLanguage(project, audio.id, "en"), false);
+  applyTrackLanguages(project, ["en", "zh"]);
+  assert.equal(vocal.language, "en");
+  assert.equal(isVocalTrack(audio), false);
+});
+
+await it("computes project end across vocal parts and audio clips", () => {
+  const project = createProject("Song", id);
+  const vocal = addTrack(project, "Lead", chitoseChika, "jp", id);
+  addPart(vocal, "Verse", 0, 960, id);
+  const audio = addAudioTrack(project, "Backing", id);
+  addAudioClip(audio, "Intro", "intro.wav", 240, 1200, id);
+  addAudioClip(audio, "Outro", "outro.wav", 1920, 480, id);
+
+  assert.equal(projectEndTick(project), 2400);
 });

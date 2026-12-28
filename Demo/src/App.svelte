@@ -1,16 +1,20 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { Plus, FolderOpen, Save, Undo2, Redo2, Settings, PanelLeft, Music2, Trash2 } from "@lucide/svelte";
+  import { Plus, FolderOpen, Save, Undo2, Redo2, Settings, PanelLeft, Music2, Trash2, Volume2 } from "@lucide/svelte";
   import { Dialog, Tooltip as BitsTooltip } from "bits-ui";
   import {
     addTrack,
     addPart,
+    addAudioTrack,
+    addAudioClip,
     createProject,
     projectFromScore,
+    projectFromWav,
     parseProject,
     serializeProject,
     streamProject,
     mixChunks,
+    decodeWav,
     encodeWav,
     chitoseChika,
     importProjectFromFile,
@@ -23,8 +27,13 @@
     resolveVoiceParameters,
     getLanguage,
     listLanguages,
+    isVocalTrack,
+    isAudioTrack,
     type Project,
     type ProjectNote,
+    type AudioClip,
+    type AudioTrack,
+    type Track,
     type VocalTrack,
     type VoiceConfig,
     type AudioChunk,
@@ -41,21 +50,32 @@
   import { EditorHistory } from "./lib/editor/history";
   import { downloadFile } from "./lib/editor/files";
   import { readDraft, writeDraft } from "./lib/editor/draft";
-  import { setTrackLanguage, detectProjectLanguages, applyTrackLanguages } from "./lib/editor/tracks";
+  import { setTrackLanguage, detectProjectLanguages, applyTrackLanguages, projectEndTick } from "./lib/editor/tracks";
+  import { AudioSourceRegistry, audioSourcesOf, stripExtension } from "./lib/editor/audio-sources";
   import { defaultPreferences, layoutBounds, readPreferences, writePreferences } from "./lib/editor/preferences";
   import { constrainPane, workspaceSize } from "./lib/editor/layout";
   import { createWorkerStream } from "./lib/workerStream";
   import { createResilientStream } from "./lib/render/resilient-stream";
 
   const id = (): string => crypto.randomUUID();
+  const WAV_FILE = /\.wav$/i;
   const initial = projectFromScore(createDemoScore("jp"), "First phrase", "jp", id);
   let project = $state<Project>(initial);
   const history = new EditorHistory(initial);
   let trackId = $state<string | null>(initial.tracks[0]?.id ?? null);
-  let partId = $state<string | null>(initial.tracks[0]?.parts[0]?.id ?? null);
+  let partId = $state<string | null>(firstItemId(initial.tracks[0]));
   let selectedNote = $state<number | null>(null);
-  const track = $derived(project.tracks.find((track) => track.id === trackId));
-  const part = $derived(track?.parts.find((part) => part.id === partId));
+  const audioSources = new AudioSourceRegistry();
+  let audioKeys = $state<string[]>([]);
+  const missingSources = $derived.by(() => {
+    const loaded = new Set(audioKeys);
+    return new Set(audioSourcesOf(project).filter((source) => !loaded.has(source)));
+  });
+  const track = $derived(project.tracks.find((candidate) => candidate.id === trackId));
+  const vocalTrack = $derived(track && isVocalTrack(track) ? track : undefined);
+  const audioTrack = $derived(track && isAudioTrack(track) ? track : undefined);
+  const part = $derived(vocalTrack?.parts.find((candidate) => candidate.id === partId));
+  const clip = $derived(audioTrack?.clips.find((candidate) => candidate.id === partId));
   const note = $derived(selectedNote === null ? undefined : part?.notes[selectedNote]);
   let canUndo = $state(false);
   let canRedo = $state(false);
@@ -101,6 +121,9 @@
   let errorMessage = $state("");
   let renderNotice = $state("");
   let fileInput: HTMLInputElement | undefined;
+  let audioFileInput: HTMLInputElement | undefined;
+  let audioPickerMode = $state<"new-tracks" | "link" | "add-clips">("new-tracks");
+  let audioTargetTrackId: string | null = null;
   let volume = $state(0.8);
   let exporting = $state(false);
   let buffering = $state(false);
@@ -112,13 +135,30 @@
   let frame = 0;
   let playbackTiming: TempoMap | null = null;
   const timing = $derived(new TempoMap(project.tempos, project.resolution));
-  const totalTicks = $derived(
-    project.tracks.reduce((end, track) => track.parts.reduce((end, part) => Math.max(end, part.tick + part.length), end), 0),
-  );
+  const totalTicks = $derived(projectEndTick(project));
 
   function synchronizeHistory(): void {
     canUndo = history.canUndo;
     canRedo = history.canRedo;
+  }
+
+  function syncAudioKeys(): void {
+    audioKeys = audioSources.keys();
+  }
+
+  function resolveAudio(source: string): ArrayBuffer {
+    return audioSources.resolve(source);
+  }
+
+  function clipLengthTicks(bytes: ArrayBuffer, target: Project): number {
+    const decoded = decodeWav(bytes);
+    const seconds = (decoded.data[0]?.length ?? 0) / decoded.sampleRate;
+    return Math.max(1, Math.round(new TempoMap(target.tempos, target.resolution).tickAt(seconds)));
+  }
+
+  function firstItemId(target: Track | undefined): string | null {
+    if (!target) return null;
+    return isVocalTrack(target) ? (target.parts[0]?.id ?? null) : (target.clips[0]?.id ?? null);
   }
 
   function saveSnapshot(): void {
@@ -136,6 +176,18 @@
     saveSnapshot();
   }
 
+  function setClipNumber(
+    target: AudioClip,
+    key: "tick" | "length" | "offsetSamples" | "gain" | "fadeInSeconds" | "fadeOutSeconds",
+    raw: string,
+  ): void {
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return;
+    const bounded = Math.min(4, Math.max(key === "length" ? 1 : 0, value));
+    target[key] = key === "tick" || key === "length" || key === "offsetSamples" ? Math.round(bounded) : bounded;
+    saveSnapshot();
+  }
+
   function select(nextTrack: string, nextPart: string | null): void {
     trackId = nextTrack;
     partId = nextPart;
@@ -145,8 +197,14 @@
   function restore(next: Project): void {
     handleStop();
     project = next;
-    const selectedTrack = next.tracks.find((track) => track.id === trackId) ?? next.tracks[0];
-    select(selectedTrack?.id ?? "", selectedTrack?.parts.find((part) => part.id === partId)?.id ?? selectedTrack?.parts[0]?.id ?? null);
+    const selectedTrack = next.tracks.find((candidate) => candidate.id === trackId) ?? next.tracks[0];
+    const selectedItem = selectedTrack
+      ? isVocalTrack(selectedTrack)
+        ? (selectedTrack.parts.find((item) => item.id === partId)?.id ?? selectedTrack.parts[0]?.id ?? null)
+        : (selectedTrack.clips.find((item) => item.id === partId)?.id ?? selectedTrack.clips[0]?.id ?? null)
+      : null;
+    select(selectedTrack?.id ?? "", selectedItem);
+    syncAudioKeys();
     synchronizeHistory();
     persistDraft();
   }
@@ -175,27 +233,37 @@
   function deleteTrack(): void {
     project.tracks = project.tracks.filter((candidate) => candidate.id !== trackId);
     const next = project.tracks[0];
-    select(next?.id ?? "", next?.parts[0]?.id ?? null);
+    select(next?.id ?? "", firstItemId(next));
     saveSnapshot();
   }
 
   function duplicatePart(): void {
-    if (!part || !track) return;
-    const copy = {
-      ...$state.snapshot(part),
-      id: id(),
-      tick: part.tick + part.length,
-      notes: part.notes.map((note) => ({ ...$state.snapshot(note), id: id() })),
-    };
-    track.parts.push(copy);
-    select(track.id, copy.id);
-    saveSnapshot();
+    if (vocalTrack && part) {
+      const copy = {
+        ...$state.snapshot(part),
+        id: id(),
+        tick: part.tick + part.length,
+        notes: part.notes.map((note) => ({ ...$state.snapshot(note), id: id() })),
+      };
+      vocalTrack.parts.push(copy);
+      select(vocalTrack.id, copy.id);
+      saveSnapshot();
+    } else if (audioTrack && clip) {
+      const copy = { ...$state.snapshot(clip), id: id(), tick: clip.tick + clip.length };
+      audioTrack.clips.push(copy);
+      select(audioTrack.id, copy.id);
+      saveSnapshot();
+    }
   }
 
   function deletePart(): void {
-    if (!track || !part) return;
-    track.parts = track.parts.filter((candidate) => candidate.id !== partId);
-    partId = track.parts[0]?.id ?? null;
+    if (vocalTrack && part) {
+      vocalTrack.parts = vocalTrack.parts.filter((candidate) => candidate.id !== partId);
+      partId = vocalTrack.parts[0]?.id ?? null;
+    } else if (audioTrack && clip) {
+      audioTrack.clips = audioTrack.clips.filter((candidate) => candidate.id !== partId);
+      partId = audioTrack.clips[0]?.id ?? null;
+    } else return;
     selectedNote = null;
     saveSnapshot();
   }
@@ -231,15 +299,16 @@
   }
 
   function liveVoice(track: VocalTrack, sampleRate: number): VoiceConfig {
-    const current = project.tracks.find((candidate) => candidate.id === track.id) ?? track;
-    const parameters = resolveVoiceParameters(project.voiceDefaults, current.parameters);
-    return { ...scaleVoice(current.voice, parameters), sampleRate, channels: 1 as const };
+    const current = project.tracks.find((candidate) => candidate.id === track.id);
+    const source = current && isVocalTrack(current) ? current : track;
+    const parameters = resolveVoiceParameters(project.voiceDefaults, source.parameters);
+    return { ...scaleVoice(source.voice, parameters), sampleRate, channels: 1 as const };
   }
 
   function pushVoiceUpdate(trackId: string): void {
-    const target = project.tracks.find((track) => track.id === trackId);
+    const target = project.tracks.find((candidate) => candidate.id === trackId);
     const stream = currentStream;
-    if (!target || !stream) return;
+    if (!target || !isVocalTrack(target) || !stream) return;
     const parameters = resolveVoiceParameters(project.voiceDefaults, target.parameters);
     stream.updateVoice(trackId, $state.snapshot(target.voice), $state.snapshot(parameters));
   }
@@ -252,11 +321,17 @@
     player = p;
     buffering = true;
     const snapshot = $state.snapshot(project);
+    const audioSourcesForJob = audioSources.buffersFor(snapshot);
     const { sampleRate, preBufferSeconds } = preferences;
     playbackTiming = new TempoMap(snapshot.tempos, snapshot.resolution);
     const source = createResilientStream(
-      () => createWorkerStream({ project: snapshot, sampleRate, applyMix: false }),
-      () => streamProject(snapshot, sampleRate, { applyMix: false, voiceForTrack: (track) => liveVoice(track, sampleRate) }),
+      () => createWorkerStream({ project: snapshot, sampleRate, applyMix: false, audioSources: audioSourcesForJob }),
+      () =>
+        streamProject(snapshot, sampleRate, {
+          applyMix: false,
+          resolveAudio,
+          voiceForTrack: (track) => liveVoice(track, sampleRate),
+        }),
       () => {
         if (player === p) renderNotice = "Rendering locally. Worker unavailable.";
       },
@@ -374,24 +449,107 @@
     requestReplacement(next);
   }
 
+  async function openWavProject(files: File[]): Promise<void> {
+    const loaded: { key: string; bytes: ArrayBuffer; name: string }[] = [];
+    for (const file of files) {
+      const key = await audioSources.addFile(file);
+      loaded.push({ key, bytes: audioSources.resolve(key), name: stripExtension(file.name) || file.name });
+    }
+    syncAudioKeys();
+    const first = loaded[0];
+    if (!first) throw new Error("No WAV file selected");
+    if (loaded.length === 1) {
+      requestReplacement(projectFromWav(first.bytes, first.name, first.key, id));
+      return;
+    }
+    const next = createProject("Untitled", id);
+    for (const item of loaded) {
+      const track = addAudioTrack(next, item.name, id);
+      addAudioClip(track, item.name, item.key, 0, clipLengthTicks(item.bytes, next), id);
+    }
+    requestReplacement(next);
+  }
+
+  function openAudioPicker(mode: "new-tracks" | "link" | "add-clips", targetTrackId: string | null = null): void {
+    audioPickerMode = mode;
+    audioTargetTrackId = targetTrackId;
+    audioFileInput?.click();
+  }
+
+  async function handleAudioFiles(): Promise<void> {
+    const input = audioFileInput;
+    const files = Array.from(input?.files ?? []);
+    if (files.length === 0) return;
+    try {
+      if (audioPickerMode === "link") {
+        await audioSources.linkFiles(project, files);
+        syncAudioKeys();
+        errorMessage = "";
+        return;
+      }
+      const loaded: { key: string; bytes: ArrayBuffer; name: string }[] = [];
+      for (const file of files) {
+        const key = await audioSources.addFile(file);
+        loaded.push({ key, bytes: audioSources.resolve(key), name: stripExtension(file.name) || file.name });
+      }
+      syncAudioKeys();
+      if (audioPickerMode === "add-clips" && audioTargetTrackId) {
+        const target = project.tracks.find((candidate) => candidate.id === audioTargetTrackId);
+        if (!target || !isAudioTrack(target)) throw new Error("The target audio track no longer exists");
+        let tick = target.clips.reduce((end, existing) => Math.max(end, existing.tick + existing.length), 0);
+        let lastClip: AudioClip | undefined;
+        for (const item of loaded) {
+          const length = clipLengthTicks(item.bytes, project);
+          lastClip = addAudioClip(target, item.name, item.key, tick, length, id);
+          tick += length;
+        }
+        if (lastClip) select(target.id, lastClip.id);
+      } else {
+        let firstTrack: AudioTrack | undefined;
+        let firstClipId: string | null = null;
+        for (const item of loaded) {
+          const track = addAudioTrack(project, item.name, id);
+          const clip = addAudioClip(track, item.name, item.key, 0, clipLengthTicks(item.bytes, project), id);
+          if (!firstTrack) {
+            firstTrack = track;
+            firstClipId = clip.id;
+          }
+        }
+        if (firstTrack) select(firstTrack.id, firstClipId);
+      }
+      errorMessage = "";
+      saveSnapshot();
+    } catch (error) {
+      errorMessage = `Could not add audio: ${error instanceof Error ? error.message : String(error)}`;
+    } finally {
+      if (input) input.value = "";
+    }
+  }
+
   async function openFile(): Promise<void> {
     const input = fileInput;
     const files = Array.from(input?.files ?? []);
     if (files.length === 0) return;
     try {
-      const native = files.filter((file) => /\.(ichi|ichikara)$/i.test(file.name));
-      if (native.length > 0) {
-        if (files.length > 1) throw new Error("Open .ichi projects one at a time");
-        const nativeFile = native[0];
-        if (!nativeFile) throw new Error("No project file selected");
-        requestReplacement(parseProject(await nativeFile.text()));
+      const wavFiles = files.filter((file) => WAV_FILE.test(file.name));
+      if (wavFiles.length > 0) {
+        if (wavFiles.length !== files.length) throw new Error("Open WAV files separately from project files");
+        await openWavProject(wavFiles);
       } else {
-        const single = files.length === 1 ? files[0] : undefined;
-        const next = single ? await importProjectFromFile(single, "jp", id) : await importProjectFromFiles(files, "jp", id);
-        pendingImport = next;
-        importLanguages = detectProjectLanguages(next);
-        importMode = "replace";
-        importPickerOpen = true;
+        const native = files.filter((file) => /\.(ichi|ichikara)$/i.test(file.name));
+        if (native.length > 0) {
+          if (files.length > 1) throw new Error("Open .ichi projects one at a time");
+          const nativeFile = native[0];
+          if (!nativeFile) throw new Error("No project file selected");
+          requestReplacement(parseProject(await nativeFile.text()));
+        } else {
+          const single = files.length === 1 ? files[0] : undefined;
+          const next = single ? await importProjectFromFile(single, "jp", id) : await importProjectFromFiles(files, "jp", id);
+          pendingImport = next;
+          importLanguages = detectProjectLanguages(next);
+          importMode = "replace";
+          importPickerOpen = true;
+        }
       }
       errorMessage = "";
     } catch (error) {
@@ -413,7 +571,7 @@
       history.push($state.snapshot(project));
       appendProject(project, $state.snapshot(next), id);
       const added = project.tracks.find((track) => !existing.has(track.id));
-      if (added) select(added.id, added.parts[0]?.id ?? null);
+      if (added) select(added.id, firstItemId(added));
       synchronizeHistory();
       persistDraft();
       return;
@@ -446,7 +604,7 @@
     exporting = true;
     try {
       const chunks: AudioChunk[] = [];
-      for await (const chunk of streamProject($state.snapshot(project), preferences.sampleRate)) chunks.push(chunk);
+      for await (const chunk of streamProject($state.snapshot(project), preferences.sampleRate, { resolveAudio })) chunks.push(chunk);
       downloadFile(new Blob([encodeWav([mixChunks(chunks)], volume)], { type: "audio/wav" }), `${project.name || "Untitled"}.wav`);
     } catch (error) {
       errorMessage = `Audio export failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -526,10 +684,19 @@
         hidden
         multiple
         bind:this={fileInput}
-        accept=".ichi,.ichikara,.ust,.ustx,.vsqx,.vpr,.svp,.mid,.midi,.musicxml,.ufdata"
+        accept=".ichi,.ichikara,.ust,.ustx,.vsqx,.vpr,.svp,.mid,.midi,.musicxml,.ufdata,.wav,audio/wav"
         onchange={openFile}
       />
+      <input type="file" hidden multiple accept=".wav,audio/wav" bind:this={audioFileInput} onchange={handleAudioFiles} />
     </header>
+    {#if missingSources.size > 0}<div class="editor-message" role="alert">
+        <span
+          >{missingSources.size} WAV {missingSources.size === 1 ? "file is" : "files are"} not linked: {[...missingSources].join(
+            ", ",
+          )}</span
+        >
+        <button onclick={() => openAudioPicker("link")}>Link WAV files</button>
+      </div>{/if}
     <TransportBar
       state={playerState}
       bind:volume
@@ -576,16 +743,20 @@
                 <h3>{track.name}</h3>
                 <button class="icon-btn" title="Delete selected track" onclick={deleteTrack}><Trash2 size={14} /></button>
               </div>
-              <label
-                >Language<select
-                  aria-label="Track language"
-                  value={getLanguage(track.language)?.id ?? track.language}
-                  onchange={(event) => {
-                    if (setTrackLanguage(project, track.id, event.currentTarget.value)) saveSnapshot();
-                  }}
-                  >{#each languageOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}</select
-                ></label
-              >
+              {#if vocalTrack}
+                <label
+                  >Language<select
+                    aria-label="Track language"
+                    value={getLanguage(vocalTrack.language)?.id ?? vocalTrack.language}
+                    onchange={(event) => {
+                      if (setTrackLanguage(project, vocalTrack.id, event.currentTarget.value)) saveSnapshot();
+                    }}
+                    >{#each languageOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}</select
+                  ></label
+                >
+              {:else}
+                <div class="track-kind">WAV track</div>
+              {/if}
               <label
                 >Level<input
                   aria-label="Track level"
@@ -609,23 +780,98 @@
                 /></label
               >
             </div>
-            {#if note}<NoteInspector
-                {note}
-                language={track.language}
-                onChange={updateNote}
-                onError={(message: string) => {
-                  errorMessage = message;
-                }}
-              />{/if}
-            <div class="voice-settings" role="group" aria-label="Voice settings">
-              <VoicePanel
-                bind:params={track.parameters}
-                bind:baseVoice={track.voice}
-                bind:advancedOpen
-                onCommit={saveSnapshot}
-                onLiveChange={() => pushVoiceUpdate(track.id)}
-              />
-            </div>
+            {#if vocalTrack}
+              {#if note}<NoteInspector
+                  {note}
+                  language={vocalTrack.language}
+                  onChange={updateNote}
+                  onError={(message: string) => {
+                    errorMessage = message;
+                  }}
+                />{/if}
+              <div class="voice-settings" role="group" aria-label="Voice settings">
+                <VoicePanel
+                  bind:params={vocalTrack.parameters}
+                  bind:baseVoice={vocalTrack.voice}
+                  bind:advancedOpen
+                  onCommit={saveSnapshot}
+                  onLiveChange={() => pushVoiceUpdate(vocalTrack.id)}
+                />
+              </div>
+            {:else if audioTrack}
+              <div class="clip-inspector" role="group" aria-label="Audio clip settings">
+                <h4>Audio clip</h4>
+                {#if clip}
+                  <label>Clip name<input aria-label="Clip name" bind:value={clip.name} onchange={saveSnapshot} /></label>
+                  <div class="clip-source" title={clip.source}>{clip.source}</div>
+                  {#if missingSources.has(clip.source)}
+                    <button onclick={() => openAudioPicker("link")}>Link missing WAV file</button>
+                  {/if}
+                  <label
+                    >Clip gain<input
+                      aria-label="Clip gain"
+                      type="range"
+                      min="0"
+                      max="4"
+                      step="0.01"
+                      value={clip.gain ?? 1}
+                      onchange={(event) => setClipNumber(clip, "gain", event.currentTarget.value)}
+                    /></label
+                  >
+                  <label
+                    >Start (ticks)<input
+                      aria-label="Clip start"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={clip.tick}
+                      onchange={(event) => setClipNumber(clip, "tick", event.currentTarget.value)}
+                    /></label
+                  >
+                  <label
+                    >Length (ticks)<input
+                      aria-label="Clip length"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={clip.length}
+                      onchange={(event) => setClipNumber(clip, "length", event.currentTarget.value)}
+                    /></label
+                  >
+                  <label
+                    >Source offset (samples)<input
+                      aria-label="Clip source offset"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={clip.offsetSamples ?? 0}
+                      onchange={(event) => setClipNumber(clip, "offsetSamples", event.currentTarget.value)}
+                    /></label
+                  >
+                  <label
+                    >Fade in (seconds)<input
+                      aria-label="Clip fade in"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={clip.fadeInSeconds ?? 0}
+                      onchange={(event) => setClipNumber(clip, "fadeInSeconds", event.currentTarget.value)}
+                    /></label
+                  >
+                  <label
+                    >Fade out (seconds)<input
+                      aria-label="Clip fade out"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={clip.fadeOutSeconds ?? 0}
+                      onchange={(event) => setClipNumber(clip, "fadeOutSeconds", event.currentTarget.value)}
+                    /></label
+                  >
+                  <button onclick={() => openAudioPicker("add-clips", audioTrack.id)}>Add WAV clip to track</button>
+                {:else}<p class="inspector-empty">Select an audio clip to edit it.</p>{/if}
+              </div>
+            {/if}
           {:else}<p class="inspector-empty">Select a track to edit its voice and mix.</p>{/if}
         </aside>
         <div class="inspector-divider">
@@ -651,10 +897,13 @@
             followMode={preferences.followMode}
             bind:trackHeight={preferences.trackHeight}
             bind:trackWidth={preferences.trackHeaderWidth}
+            {missingSources}
             onSelect={select}
             onChange={saveSnapshot}
             onAddTrack={newTrack}
+            onAddAudioTrack={() => openAudioPicker("new-tracks")}
             onAddPart={newPart}
+            onAddClip={(targetId: string) => openAudioPicker("add-clips", targetId)}
             onDuplicate={duplicatePart}
             onDelete={deletePart}
           />
@@ -668,15 +917,18 @@
             preferences.arrangementRatio = value / usableHeight;
           }}
         />
-        <section class="part-pane" aria-label="Vocal part editor">
+        <section class="part-pane" aria-label={clip ? "Audio clip editor" : "Vocal part editor"}>
           <div class="section-toolbar">
-            <Music2 size={14} />
+            {#if clip}<Volume2 size={14} />{:else}<Music2 size={14} />{/if}
             {#if part}<input aria-label="Part name" class="part-title" bind:value={part.name} onchange={saveSnapshot} /><span
                 class="section-meta">{part.notes.length} notes</span
               >
-            {:else}<h2>Vocal editor</h2>{/if}
+            {:else if clip}<input aria-label="Clip name" class="part-title" bind:value={clip.name} onchange={saveSnapshot} /><span
+                class="section-meta">{clip.length} ticks</span
+              >
+            {:else}<h2>{audioTrack ? "Audio clips" : "Vocal editor"}</h2>{/if}
             <div class="spacer"></div>
-            <span class="section-meta">Piano roll</span>
+            <span class="section-meta">{clip ? "Audio clip" : "Piano roll"}</span>
           </div>
           {#if part}
             {#key part.id}<PianoRoll
@@ -696,15 +948,28 @@
                 partTick={part.tick}
                 {saveSnapshot}
               />{/key}
+          {:else if clip}<div class="part-empty">
+              <Volume2 size={28} />
+              <h3>{clip.name}</h3>
+              <p>Source: {clip.source}</p>
+              {#if missingSources.has(clip.source)}
+                <p class="clip-warning">This WAV file is not linked. Playback and export will fail until you link it.</p>
+                <button onclick={() => openAudioPicker("link")}>Link WAV files</button>
+              {:else}<button onclick={() => openAudioPicker("add-clips", audioTrack?.id ?? null)}>Add WAV clip</button>{/if}
+            </div>
           {:else}<div class="part-empty">
-              <Music2 size={28} />
-              <h3>Select a vocal part</h3>
-              <p>Choose a region above to edit its notes, lyrics, and pitch.</p>
-              {#if track}<button
+              {#if audioTrack}<Volume2 size={28} />{:else}<Music2 size={28} />{/if}
+              <h3>{audioTrack ? "Select an audio clip" : "Select a vocal part"}</h3>
+              <p>
+                {audioTrack
+                  ? "Choose a clip above to edit its timing and gain."
+                  : "Choose a region above to edit its notes, lyrics, and pitch."}
+              </p>
+              {#if vocalTrack}<button
                   onclick={() => {
-                    newPart(track);
+                    newPart(vocalTrack);
                   }}>Add vocal part</button
-                >{/if}
+                >{:else if audioTrack}<button onclick={() => openAudioPicker("add-clips", audioTrack.id)}>Add WAV clip</button>{/if}
             </div>{/if}
         </section>
       </div>
@@ -757,11 +1022,13 @@
               </select></label
             >
             {#each pendingImport?.tracks ?? [] as track, index (track.id)}
-              <label
-                ><span>{track.name}</span><select bind:value={importLanguages[index]} aria-label={`Language for ${track.name}`}>
-                  {#each languageOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}
-                </select></label
-              >
+              {#if isVocalTrack(track)}
+                <label
+                  ><span>{track.name}</span><select bind:value={importLanguages[index]} aria-label={`Language for ${track.name}`}>
+                    {#each languageOptions as option (option.id)}<option value={option.id}>{option.name}</option>{/each}
+                  </select></label
+                >
+              {/if}
             {/each}
           </div>
           <div class="document-actions">

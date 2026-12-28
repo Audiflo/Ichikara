@@ -1,24 +1,24 @@
 import { scoreToUfData, exportUfDataToBytes, type ExportOptions } from "../export/ufdata";
 import { ufDataToScore, parseUfData, type UfData } from "../import/ufdata";
 import { elementAt, integerInRange } from "../core/validation";
-import { createProject, projectFromScore } from "./document";
+import { createProject, projectFromScore, projectFromWav } from "./document";
 import { validateProject } from "./validation";
 import { MeterMap } from "./meter";
 import type { Project, IdFactory } from "./types";
 
 const FORMAT_RESOLUTION = 480;
 
-/** Convert every native track to interchange data, preserving absolute region placement and pitch.
- * Native voice, mix and expression settings remain in .ichi files; UtaFormatix does not represent them.
- * See https://github.com/sdercolin/utaformatix-data
- */
 export function projectToUfData(project: Project, options: ExportOptions = {}): ReturnType<typeof scoreToUfData> {
   validateProject(project);
+  if (project.tracks.some((track) => track.kind === "audio")) {
+    throw new RangeError("Interchange formats cannot represent audio tracks; save as .ichi to retain WAV clips");
+  }
   const empty = scoreToUfData(
     { notes: [], tempos: project.tempos, resolution: project.resolution },
     { ...options, projectName: project.name },
   );
   empty.project.tracks = project.tracks.map((track) => {
+    if (track.kind !== "vocal") throw new TypeError("Interchange export requires vocal tracks");
     const score = {
       resolution: project.resolution,
       tempos: project.tempos,
@@ -40,7 +40,6 @@ export function projectToUfData(project: Project, options: ExportOptions = {}): 
   return empty;
 }
 
-/** Import every interchange track into a native song with host-supplied stable identities. */
 export function ufDataToProject(data: UfData, language: string, id: IdFactory): Project {
   const project = createProject(data.project.name, id);
   project.resolution = FORMAT_RESOLUTION;
@@ -67,19 +66,23 @@ export function ufDataToProject(data: UfData, language: string, id: IdFactory): 
   return project;
 }
 
-/** Parse a complete supported singing-project file. Conversion and validation failures propagate. */
 export async function importProjectFromFile(file: File, language: string, id: IdFactory): Promise<Project> {
   return ufDataToProject(await parseUfData(file, file.name), language, id);
 }
 
-/** Parse multiple UST files into one project, with each file becoming a track. */
 export async function importProjectFromFiles(files: readonly File[], language: string, id: IdFactory): Promise<Project> {
   if (files.length === 0) throw new TypeError("At least one file is required for import");
-  const data = await parseUfData(files, files.map((file) => file.name));
+  const data = await parseUfData(
+    files,
+    files.map((file) => file.name),
+  );
   return ufDataToProject(data, language, id);
 }
 
-/** Generate whole-song interchange bytes; unsupported or lossy timeline structures throw. */
+export async function importWavFile(file: File, id: IdFactory): Promise<Project> {
+  return projectFromWav(await file.arrayBuffer(), file.name.replace(/\.[^.]+$/, ""), file.name, id);
+}
+
 export async function exportProjectToBytes(project: Project, options: ExportOptions = {}): Promise<Uint8Array> {
   return exportUfDataToBytes(projectToUfData(project, options), options);
 }

@@ -53,7 +53,6 @@ class Registry implements PhonematixRegistry {
   }
 }
 
-/** Builds an isolated registry containing the bundled notation adapters. */
 export function createRegistry(): PhonematixRegistry {
   const definitions = [vocaloidSampa, arpabet];
   return new Registry([...definitions, ipaNotation(collectIpaSegments(definitions))]);
@@ -69,7 +68,6 @@ function tokenizeForDetection(input: string | readonly string[], definition: Not
   }
 }
 
-/** Finds the bundled or registered notation that fully explains the input. */
 export function detectNotation(input: string | readonly string[], registry: PhonematixRegistry = defaultRegistry): NotationId | undefined {
   const candidates: { id: NotationId; tokens: number; score: number }[] = [];
 

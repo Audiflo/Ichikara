@@ -13,7 +13,6 @@ interface UfTrack {
   pitch?: UfPitch | null;
 }
 
-/** Import-compatible UtaFormatix document, including nullable fields emitted by older converters. */
 export interface UfData {
   formatVersion: number;
   project: {
@@ -25,7 +24,6 @@ export interface UfData {
   };
 }
 
-/** Select a track and control pitch import. */
 export interface ImportOptions {
   trackIndex?: number;
   pitch?: boolean;
@@ -96,7 +94,6 @@ function splitPitchPerNote(notes: Note[], trackPitch: UfPitch): void {
   }
 }
 
-/** Convert one track at 480 ticks per quarter; throw if the track or pitch layout is invalid. */
 export function ufDataToScore(data: UfData, options: ImportOptions = {}): Score {
   const { trackIndex = 0, pitch = true } = options;
   const project = data.project;
@@ -167,19 +164,14 @@ function normalizeInputs(
   return { data: files, ext };
 }
 
-/** Parse a supported singing-project file; propagate format and conversion errors. */
 export async function importScoreFromFile(file: File, options: ImportOptions = {}): Promise<Score> {
   return ufDataToScore(await parseUfData(file, file.name, options.pitch ?? true), options);
 }
 
-/** Parse bytes using the filename extension; propagate format and conversion errors. */
 export async function importScoreFromBytes(buf: Uint8Array, filename: string, options: ImportOptions = {}): Promise<Score> {
   return ufDataToScore(await parseUfData(buf, filename, options.pitch ?? true), options);
 }
 
-/** Parse all tracks using the filename extension; propagate unsupported format and converter errors.
- * Multiple inputs are supported only for `.ust`, where each file becomes one track.
- */
 export async function parseUfData(input: ParseInput, filename: string, pitch?: boolean): Promise<UfData>;
 export async function parseUfData(input: readonly ParseInput[], filenames: readonly string[], pitch?: boolean): Promise<UfData>;
 export async function parseUfData(

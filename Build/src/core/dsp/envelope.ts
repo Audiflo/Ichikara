@@ -1,6 +1,5 @@
 import { elementAt } from "../validation";
 
-/** Apply smooth attack and release ramps to the supplied sample buffer in place. */
 export function applyAmplitudeEnvelope(buffer: Float32Array, attackSamples: number, releaseSamples: number): void {
   const len = buffer.length;
   for (let i = 0; i < attackSamples && i < len; i++) {
@@ -13,7 +12,6 @@ export function applyAmplitudeEnvelope(buffer: Float32Array, attackSamples: numb
   }
 }
 
-/** Add source samples into target at a frame offset, clipping the overlap to target bounds. */
 export function mixBuffers(target: Float32Array, source: Float32Array, targetOffset: number, gain = 1): void {
   for (let i = 0; i < source.length; i++) {
     const idx = targetOffset + i;

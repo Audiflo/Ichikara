@@ -1,13 +1,11 @@
 import type { AudioChunk, VoiceConfig } from "@audiflo/ichikara";
 import type { RenderJob, RenderRequest, RenderResponse, VoiceParameters } from "./render-protocol";
 
-/** A cancellable audio producer; cancellation terminates the worker and wakes pending reads. */
 export interface WorkerStream {
   stream: AsyncGenerator<AudioChunk>;
   cancel: () => void;
   updateVoice: (trackId: string, baseVoice: VoiceConfig, parameters: VoiceParameters) => void;
 }
-/** Start a dedicated render job; throw when the browser cannot construct the worker. */
 export function createWorkerStream(payload: RenderJob): WorkerStream {
   const worker = new Worker(new URL("./render.worker.ts", import.meta.url), {
     type: "module",

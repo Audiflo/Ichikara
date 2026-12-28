@@ -16,7 +16,6 @@ const BREATH_RESONATORS: ReadonlyArray<{ f: number; bw: number }> = [
 const DEFAULT_RENDER_SEED = 0x6d2b79f5;
 const DEFAULT_RENDER_SAMPLE_RATE = 44100;
 
-/** Exact duration and musical position for rendering a note across tempo changes. */
 export interface NoteTiming {
   sampleLength: number;
   tickAtSample(sample: number): number;
@@ -25,7 +24,6 @@ function formantUpdateInterval(sampleRate: number): number {
   return Math.max(1, Math.round((FORMANT_UPDATE_INTERVAL_MS / 1000) * sampleRate));
 }
 
-/** Mutable DSP state that can be carried across legato notes. */
 export interface RenderState {
   glottal: LFGlottalSource;
   rng: () => number;
@@ -34,17 +32,14 @@ export interface RenderState {
   breathFilters: FormantFilter[];
 }
 
-/** Cross-note fade lengths and the oscillator state to continue from. */
 export interface RenderOptions {
   state?: RenderState | undefined;
   headFadeSamples?: number | undefined;
   tailFadeSamples?: number | undefined;
   continuation?: boolean | undefined;
-  /** Skip gain calibration when rendering the calibration probe itself. */
   skipLeveling?: boolean | undefined;
 }
 
-/** Rendered audio plus the state needed to continue phase and filter history. */
 export interface RenderResult {
   chunk: AudioChunk;
   finalFormants: FormantTarget[];
@@ -81,7 +76,7 @@ function midiToFrequency(noteNum: number): number {
   return 440 * Math.pow(2, (noteNum - 69) / 12);
 }
 
-function ticksToDuration(tickLen: number, tempo: number, resolution: number, sampleRate: number): number {
+export function ticksToDuration(tickLen: number, tempo: number, resolution: number, sampleRate: number): number {
   return tickLen * (60 / (tempo * resolution)) * sampleRate;
 }
 
@@ -97,7 +92,6 @@ const DEFAULT_PEAK_COMP = 0;
 
 const CALIBRATION_TICKS = 120;
 const CALIBRATION_VOLUME = 1;
-// The probe disables jitter/shimmer/aspiration; leave headroom for their crest factor.
 const CALIBRATION_MARGIN = 1.02;
 const CALIBRATION_CACHE_LIMIT = 512;
 
@@ -109,9 +103,7 @@ const CALIBRATION_FORMANTS: ReadonlyArray<FormantTarget> = [
   { f: 4500, bw: 300 },
 ];
 
-const CALIBRATION_PHONEMES: PhonemeDef[] = [
-  { symbol: "calibration", type: "vowel", formants: [...CALIBRATION_FORMANTS] },
-];
+const CALIBRATION_PHONEMES: PhonemeDef[] = [{ symbol: "calibration", type: "vowel", formants: [...CALIBRATION_FORMANTS] }];
 
 const calibrationCache = new Map<string, number>();
 
@@ -119,7 +111,6 @@ function calibrationKey(voice: VoiceConfig, noteNum: number, sampleRate: number)
   return JSON.stringify([sampleRate, noteNum, voice.glottal, voice.formant, voice.vibrato, voice.channels]);
 }
 
-/** Raw level of a clean sustained vowel at the note's pitch, used as a stable per-voice reference. */
 function calibrationPeak(voice: VoiceConfig, noteNum: number, sampleRate: number): number {
   const key = calibrationKey(voice, noteNum, sampleRate);
   const cached = calibrationCache.get(key);
@@ -152,12 +143,6 @@ function calibrationPeak(voice: VoiceConfig, noteNum: number, sampleRate: number
   return reference;
 }
 
-/** Blend a stable pitch-referenced baseline with optional per-note peak compensation.
- *
- *  The baseline never depends on the rendered note, so a transient or a neighbouring
- *  note cannot move this note's gain. Peak compensation stays available as an opt-in
- *  and uses the voiced signal only, keeping noise bursts from crushing the vowel.
- */
 function normalizationGain(levelPeak: number, voicedRatio: number, peakComp: number, target: number, reference: number): number {
   const baseline = reference > 0 ? target / reference : target;
   if (peakComp <= 0 || levelPeak <= 0) return baseline;
@@ -170,7 +155,6 @@ function normalizationGain(levelPeak: number, voicedRatio: number, peakComp: num
 const OUTLIER_THRESHOLD_RATIO = 0.5;
 const MAX_OUTLIER_FRACTION = 0.001;
 
-/** Peak level with isolated transients excluded, so one click cannot set the note's gain. */
 export function robustPeak(samples: Float32Array, peak: number): number {
   if (peak <= 0) return peak;
   const threshold = peak * OUTLIER_THRESHOLD_RATIO;
@@ -592,9 +576,7 @@ export function renderPhonemes(
   const peakComp = voice.peakComp ?? DEFAULT_PEAK_COMP;
   const target = clampNormalizeTarget(voice.normalizeTarget);
   const levelPeak = voicedPeak > 0 ? voicedPeak : robustPeak(mono, overallPeak);
-  const reference = options.skipLeveling
-    ? 1
-    : calibrationPeak(voice, note.noteNum, sr);
+  const reference = options.skipLeveling ? 1 : calibrationPeak(voice, note.noteNum, sr);
   const gain = options.skipLeveling
     ? volume * 0.01
     : normalizationGain(levelPeak, voicedRatio, peakComp, target * (1 - FLOAT32_REL_STEP), reference) * volume * 0.01 * intensityScale;

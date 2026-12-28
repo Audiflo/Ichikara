@@ -1,5 +1,6 @@
 import { parseUfData } from "../../src/import/ufdata";
 import { importProjectFromFiles } from "../../src/project/interchange";
+import { isVocalTrack } from "../../src/project/types";
 
 function ustText(lyric: string, noteNum: number): string {
   return [
@@ -26,7 +27,10 @@ function ustFile(name: string, lyric: string, noteNum: number): File {
 describe("multi-file import", () => {
   it("parses several UST files into one interchange document", async () => {
     const files = [ustFile("First", "a", 60), ustFile("Second", "i", 64)];
-    const data = await parseUfData(files, files.map((file) => file.name));
+    const data = await parseUfData(
+      files,
+      files.map((file) => file.name),
+    );
     expect(data.project.tracks.map((track) => [track.name, track.notes[0]?.lyric])).toEqual([
       ["First", "a"],
       ["Second", "i"],
@@ -39,13 +43,19 @@ describe("multi-file import", () => {
     const files = [ustFile("First", "a", 60), ustFile("Second", "i", 64)];
     const project = await importProjectFromFiles(files, "jp", id);
     expect(project.tracks.map((track) => track.name)).toEqual(["First", "Second"]);
-    expect(project.tracks.map((track) => track.parts[0]?.notes[0]?.lyric)).toEqual(["a", "i"]);
-    expect(project.tracks.map((track) => track.parts[0]?.notes[0]?.noteNum)).toEqual([60, 64]);
+    const vocalTracks = project.tracks.map((track) => {
+      if (!isVocalTrack(track)) throw new Error("Interchange import must produce vocal tracks");
+      return track;
+    });
+    expect(vocalTracks.map((track) => track.parts[0]?.notes[0]?.lyric)).toEqual(["a", "i"]);
+    expect(vocalTracks.map((track) => track.parts[0]?.notes[0]?.noteNum)).toEqual([60, 64]);
   });
 
   it("rejects a batch with mixed file formats", async () => {
     const mixed = [ustFile("First", "a", 60), new File(["not a ust"], "Notes.mid")];
-    await expect(importProjectFromFiles(mixed, "jp", () => "id")).rejects.toThrow("Multi-file import requires all files to share one format");
+    await expect(importProjectFromFiles(mixed, "jp", () => "id")).rejects.toThrow(
+      "Multi-file import requires all files to share one format",
+    );
   });
 
   it("rejects a batch in an unsupported format", async () => {

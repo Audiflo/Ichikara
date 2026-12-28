@@ -1,8 +1,13 @@
-import { createProject, addPart, addTrack } from "../../src/project/document";
+import { createProject, addPart, addTrack, addAudioTrack, addAudioClip } from "../../src/project/document";
 import { streamProject } from "../../src/project/render";
 import { buildVoice } from "../../src/voices";
 import type { AudioChunk } from "../../src/core/types";
 import { elementAt } from "../../src/core/validation";
+import { encodeWav } from "../../src/core/dsp/wav";
+
+function constantWav(sampleRate: number, frames: number, value: number): ArrayBuffer {
+  return encodeWav([{ data: [new Float32Array(frames).fill(value)], sampleRate, startSample: 0, channels: 1 }]);
+}
 
 interface TaggedChunk extends AudioChunk {
   trackId?: string;
@@ -81,9 +86,7 @@ describe("song rendering", () => {
     for await (const chunk of streamProject(withTrackParams, 8000, { applyMix: false })) trackChunks.push(chunk);
 
     expect(defaultsChunks).toHaveLength(trackChunks.length);
-    expect(Array.from(elementAt(elementAt(defaultsChunks, 0).data, 0))).toEqual(
-      Array.from(elementAt(elementAt(trackChunks, 0).data, 0)),
-    );
+    expect(Array.from(elementAt(elementAt(defaultsChunks, 0).data, 0))).toEqual(Array.from(elementAt(elementAt(trackChunks, 0).data, 0)));
   });
 
   it("lets track voice parameters override project defaults", async () => {
@@ -107,9 +110,7 @@ describe("song rendering", () => {
     const baseline: AudioChunk[] = [];
     for await (const chunk of streamProject(defaultsOnly, 8000, { applyMix: false })) baseline.push(chunk);
 
-    expect(Array.from(elementAt(elementAt(overridden, 0).data, 0))).not.toEqual(
-      Array.from(elementAt(elementAt(baseline, 0).data, 0)),
-    );
+    expect(Array.from(elementAt(elementAt(overridden, 0).data, 0))).not.toEqual(Array.from(elementAt(elementAt(baseline, 0).data, 0)));
   });
 
   it("continues a dash across contiguous parts of one track", async () => {
@@ -127,5 +128,91 @@ describe("song rendering", () => {
 
     expect(chunks).toHaveLength(2);
     expect(elementAt(elementAt(chunks, 1).data, 0).some((sample) => sample !== 0)).toBe(true);
+  });
+
+  it("places audio clips at their tick position with offset, gain, fades, and zero padding", async () => {
+    let counter = 0;
+    const id = () => `audio-clip-${counter++}`;
+    const project = createProject("Audio", id);
+    const track = addAudioTrack(project, "Backing", id);
+    addAudioClip(track, "Beat", "beat.wav", 480, 960, id, {
+      offsetSamples: 1000,
+      gain: 0.5,
+      fadeInSeconds: 0.001,
+      fadeOutSeconds: 0.001,
+    });
+    const resolveAudio = () => constantWav(8000, 9000, 0.8);
+
+    const chunks: AudioChunk[] = [];
+    for await (const chunk of streamProject(project, 8000, { resolveAudio })) chunks.push(chunk);
+
+    expect(chunks.map((chunk) => chunk.startSample)).toEqual([4000, 8096]);
+    const first = elementAt(elementAt(chunks, 0).data, 0);
+    const last = elementAt(elementAt(chunks, 1).data, 0);
+    expect(first[0]).toBeCloseTo(0.05 * Math.SQRT1_2, 5);
+    expect(first[8]).toBeCloseTo(0.4 * Math.SQRT1_2, 5);
+    expect(elementAt(first, first.length - 1)).toBeCloseTo(0.4 * Math.SQRT1_2, 5);
+    expect(last[0]).toBeCloseTo(0.4 * Math.SQRT1_2, 5);
+    expect(elementAt(last, last.length - 1)).toBeCloseTo(0.05 * Math.SQRT1_2, 5);
+  });
+
+  it("resamples audio clips to the render rate and mixes them with vocal tracks", async () => {
+    let counter = 0;
+    const id = () => `mix-${counter++}`;
+    const project = createProject("Mix", id);
+    const vocal = addTrack(project, "Vocal", buildVoice(), "jp", id);
+    const part = addPart(vocal, "Verse", 0, 480, id);
+    part.notes.push({ id: id(), tick: 0, length: 48, lyric: "a", noteNum: 60 });
+    const audio = addAudioTrack(project, "Bed", id);
+    addAudioClip(audio, "Drone", "drone.wav", 0, 480, id);
+
+    const resolveAudio = () => constantWav(44100, 4410, 0.5);
+    const resampledProject = createProject("Drone", id);
+    const resampledTrack = addAudioTrack(resampledProject, "Bed", id);
+    addAudioClip(resampledTrack, "Drone", "drone.wav", 0, 480, id);
+    const resampled: AudioChunk[] = [];
+    for await (const chunk of streamProject(resampledProject, 8000, { resolveAudio })) resampled.push(chunk);
+    const bedChannel = elementAt(elementAt(resampled, 0).data, 0);
+    expect(bedChannel[100]).toBeCloseTo(0.5 * Math.SQRT1_2, 2);
+    expect(elementAt(bedChannel, 900)).toBe(0);
+
+    const chunks: AudioChunk[] = [];
+    for await (const chunk of streamProject(project, 8000, { resolveAudio })) chunks.push(chunk);
+    expect(chunks.every((chunk) => chunk.channels === 2 && chunk.sampleRate === 8000)).toBe(true);
+    expect(chunks.some((chunk) => chunk.startSample === 0 && elementAt(chunk.data, 0).some((sample) => sample !== 0))).toBe(true);
+
+    audio.mute = true;
+    const muted: TaggedChunk[] = [];
+    for await (const chunk of streamProject(project, 8000, { applyMix: false, resolveAudio })) muted.push(chunk);
+    const audioChunks = muted.filter((chunk) => chunk.trackId === audio.id);
+    expect(audioChunks.length).toBeGreaterThan(0);
+    expect(audioChunks.every((chunk) => chunk.trackMute === true)).toBe(true);
+
+    audio.mute = false;
+    audio.solo = true;
+    const solo: AudioChunk[] = [];
+    for await (const chunk of streamProject(project, 8000, { resolveAudio })) solo.push(chunk);
+    expect(solo.length).toBe(1);
+    expect(elementAt(elementAt(solo, 0).data, 0)[100]).toBeCloseTo(0.5 * Math.SQRT1_2, 2);
+  });
+
+  it("tags raw audio chunks with their track and requires a resolver for audio clips", async () => {
+    let counter = 0;
+    const id = () => `raw-audio-${counter++}`;
+    const project = createProject("Audio", id);
+    const track = addAudioTrack(project, "Backing", id);
+    track.pan = 1;
+    track.gain = 0.5;
+    addAudioClip(track, "Beat", "beat.wav", 0, 480, id);
+
+    await expect(streamProject(project, 8000).next()).rejects.toThrow(/resolveAudio/i);
+
+    const chunks: TaggedChunk[] = [];
+    for await (const chunk of streamProject(project, 8000, { applyMix: false, resolveAudio: () => constantWav(8000, 8000, 0.5) })) {
+      chunks.push(chunk);
+    }
+    expect(chunks.length).toBeGreaterThan(0);
+    expect(chunks.every((chunk) => chunk.trackId === track.id && chunk.trackVolume === 0.5 && chunk.trackPan === 1)).toBe(true);
+    expect(elementAt(elementAt(chunks, 0).data, 0)[0]).toBeCloseTo(0.5, 5);
   });
 });

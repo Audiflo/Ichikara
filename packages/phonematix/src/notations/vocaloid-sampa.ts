@@ -119,7 +119,6 @@ const fromIpa: Record<string, string | readonly string[]> = {
   "t ʃ": "tS",
 };
 
-/** VOCALOID English Sampa aliases from the ARPAsing phoneme chart. */
 export const vocaloidSampa: NotationDefinition = {
   id: VOCALOID_SAMPA,
   toIpa,

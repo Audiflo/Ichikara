@@ -1,9 +1,19 @@
 <script lang="ts">
-  import { MeterMap, type Project, type VocalPart, type VocalTrack } from "@audiflo/ichikara";
-  import { Plus, Copy, Trash2, AudioLines } from "@lucide/svelte";
+  import {
+    MeterMap,
+    isAudioTrack,
+    isVocalTrack,
+    type AudioClip,
+    type AudioTrack,
+    type Project,
+    type VocalPart,
+    type VocalTrack,
+  } from "@audiflo/ichikara";
+  import { Plus, Copy, Trash2, AudioLines, Volume2 } from "@lucide/svelte";
   import ResizeHandle from "./ui/ResizeHandle.svelte";
   import { layoutBounds } from "../lib/editor/preferences";
   import { followPosition } from "../lib/editor/viewport";
+  import { projectEndTick } from "../lib/editor/tracks";
 
   let {
     // eslint-disable-next-line @typescript-eslint/no-useless-default-assignment
@@ -15,10 +25,13 @@
     followMode,
     trackHeight = $bindable(78),
     trackWidth = $bindable(196),
+    missingSources,
     onSelect,
     onChange,
     onAddTrack,
+    onAddAudioTrack,
     onAddPart,
+    onAddClip,
     onDuplicate,
     onDelete,
   }: {
@@ -30,21 +43,25 @@
     followMode: "page" | "smooth";
     trackHeight?: number;
     trackWidth?: number;
+    missingSources: ReadonlySet<string>;
     onSelect: (trackId: string, partId: string | null) => void;
     onChange: () => void;
     onAddTrack: () => void;
+    onAddAudioTrack: () => void;
     onAddPart: (track: VocalTrack) => void;
+    onAddClip: (trackId: string) => void;
     onDuplicate: () => void;
     onDelete: () => void;
   } = $props();
 
   const PIXELS_PER_BEAT = 44;
+  const AUDIO_WAVE_LEVELS = [38, 62, 48, 86, 54, 72, 34, 64, 92, 44, 70, 50, 80, 42, 60, 76];
   let scrollContainer: HTMLDivElement | undefined = $state();
   let viewportWidth = $state(0);
   let scrollLeft = $state(0);
-  const endTick = $derived(
-    project.tracks.reduce((end, track) => track.parts.reduce((end, part) => Math.max(end, part.tick + part.length), end), 0),
-  );
+  const endTick = $derived(projectEndTick(project));
+  const vocalCount = $derived(project.tracks.filter(isVocalTrack).length);
+  const audioCount = $derived(project.tracks.filter(isAudioTrack).length);
   const beats = $derived(Math.max(32, Math.ceil(endTick / project.resolution) + 8));
   const width = $derived(beats * PIXELS_PER_BEAT);
   const meter = $derived(new MeterMap(project.meters, project.resolution));
@@ -55,7 +72,10 @@
     ),
   );
   const x = (tick: number): number => (tick / project.resolution) * PIXELS_PER_BEAT;
-  let drag: { part: VocalPart; track: VocalTrack; pointer: number; x: number; tick: number; length: number; resize: boolean } | null = null;
+  type Drag =
+    | { kind: "part"; part: VocalPart; track: VocalTrack; pointer: number; x: number; tick: number; length: number; resize: boolean }
+    | { kind: "clip"; clip: AudioClip; track: AudioTrack; pointer: number; x: number; tick: number; length: number; resize: boolean };
+  let drag: Drag | null = null;
 
   $effect(() => {
     if (autoScroll && playheadTick !== null && scrollContainer) {
@@ -63,23 +83,39 @@
     }
   });
 
-  function begin(event: PointerEvent, track: VocalTrack, part: VocalPart): void {
-    if (event.button !== 0) return;
-    onSelect(track.id, part.id);
+  function capture(event: PointerEvent): { pointer: number; x: number; resize: boolean } | null {
+    if (event.button !== 0) return null;
     const target = event.currentTarget;
-    if (!(target instanceof HTMLElement)) return;
+    if (!(target instanceof HTMLElement)) return null;
     target.setPointerCapture(event.pointerId);
     const resize = event.clientX >= target.getBoundingClientRect().right - 10;
-    drag = { part, track, pointer: event.pointerId, x: event.clientX, tick: part.tick, length: part.length, resize };
+    return { pointer: event.pointerId, x: event.clientX, resize };
+  }
+
+  function begin(event: PointerEvent, track: VocalTrack, part: VocalPart): void {
+    const state = capture(event);
+    if (!state) return;
+    onSelect(track.id, part.id);
+    drag = { kind: "part", part, track, ...state, tick: part.tick, length: part.length };
+  }
+
+  function beginClip(event: PointerEvent, track: AudioTrack, clip: AudioClip): void {
+    const state = capture(event);
+    if (!state) return;
+    onSelect(track.id, clip.id);
+    drag = { kind: "clip", clip, track, ...state, tick: clip.tick, length: clip.length };
   }
 
   function move(event: PointerEvent): void {
     if (!drag || event.pointerId !== drag.pointer) return;
     const delta = Math.round((event.clientX - drag.x) / PIXELS_PER_BEAT) * project.resolution;
     if (drag.resize) {
-      const noteEnd = drag.part.notes.reduce((end, note) => Math.max(end, note.tick + note.length), project.resolution);
-      drag.part.length = Math.max(noteEnd, drag.length + delta);
-    } else drag.part.tick = Math.max(0, drag.tick + delta);
+      if (drag.kind === "part") {
+        const noteEnd = drag.part.notes.reduce((end, note) => Math.max(end, note.tick + note.length), project.resolution);
+        drag.part.length = Math.max(noteEnd, drag.length + delta);
+      } else drag.clip.length = Math.max(1, drag.length + delta);
+    } else if (drag.kind === "part") drag.part.tick = Math.max(0, drag.tick + delta);
+    else drag.clip.tick = Math.max(0, drag.tick + delta);
   }
 
   function finish(event: PointerEvent): void {
@@ -87,10 +123,15 @@
     if (!drag.resize) {
       const row = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-track-id]");
       const destination = project.tracks.find((track) => track.id === row?.dataset["trackId"]);
-      if (destination && destination.id !== drag.track.id) {
+      if (drag.kind === "part" && destination && isVocalTrack(destination) && destination.id !== drag.track.id) {
         const moving = drag.part;
         drag.track.parts = drag.track.parts.filter((part) => part.id !== moving.id);
         destination.parts.push(moving);
+        onSelect(destination.id, moving.id);
+      } else if (drag.kind === "clip" && destination && isAudioTrack(destination) && destination.id !== drag.track.id) {
+        const moving = drag.clip;
+        drag.track.clips = drag.track.clips.filter((clip) => clip.id !== moving.id);
+        destination.clips.push(moving);
         onSelect(destination.id, moving.id);
       }
     }
@@ -100,8 +141,13 @@
 
   function cancel(): void {
     if (!drag) return;
-    drag.part.tick = drag.tick;
-    drag.part.length = drag.length;
+    if (drag.kind === "part") {
+      drag.part.tick = drag.tick;
+      drag.part.length = drag.length;
+    } else {
+      drag.clip.tick = drag.tick;
+      drag.clip.length = drag.length;
+    }
     drag = null;
   }
 </script>
@@ -110,11 +156,12 @@
 <section class="arrangement" aria-label="Song arrangement" style:--track-height="{trackHeight}px" style:--track-width="{trackWidth}px">
   <div class="section-toolbar">
     <h2>Tracks</h2>
-    <span class="section-meta">{project.tracks.length} vocal {project.tracks.length === 1 ? "track" : "tracks"}</span>
+    <span class="section-meta">{vocalCount} vocal, {audioCount} audio</span>
     <div class="spacer"></div>
-    <button onclick={onAddTrack}><Plus size={14} /> Add track</button>
-    <button class="icon-btn" onclick={onDuplicate} disabled={!partId} title="Duplicate selected part"><Copy size={14} /></button>
-    <button class="icon-btn" onclick={onDelete} disabled={!partId} title="Delete selected part"><Trash2 size={14} /></button>
+    <button onclick={onAddTrack}><Plus size={14} /> Vocal</button>
+    <button onclick={onAddAudioTrack}><Volume2 size={14} /> WAV</button>
+    <button class="icon-btn" onclick={onDuplicate} disabled={!partId} title="Duplicate selected part or clip"><Copy size={14} /></button>
+    <button class="icon-btn" onclick={onDelete} disabled={!partId} title="Delete selected part or clip"><Trash2 size={14} /></button>
   </div>
   <div
     class="arrangement-scroll"
@@ -156,9 +203,11 @@
               class="track-select"
               class:active={trackId === track.id}
               aria-label="Select {track.name}"
-              onclick={() => onSelect(track.id, track.parts[0]?.id ?? null)}
+              onclick={() => onSelect(track.id, isVocalTrack(track) ? (track.parts[0]?.id ?? null) : (track.clips[0]?.id ?? null))}
             >
-              <span class="track-number">{String(index + 1).padStart(2, "0")}</span><AudioLines size={18} />
+              <span class="track-number">{String(index + 1).padStart(2, "0")}</span>{#if isVocalTrack(track)}<AudioLines
+                  size={18}
+                />{:else}<Volume2 size={18} />{/if}
             </button>
             <div class="track-info">
               <input aria-label="Track {index + 1} name" bind:value={track.name} onchange={onChange} />
@@ -181,34 +230,67 @@
                     onChange();
                   }}>S</button
                 >
-                <span>{track.language.toUpperCase()}</span>
-                <button title="Add part to {track.name}" onclick={() => onAddPart(track)}><Plus size={12} /></button>
+                {#if isVocalTrack(track)}
+                  <span>{track.language.toUpperCase()}</span>
+                  <button title="Add part to {track.name}" onclick={() => onAddPart(track)}><Plus size={12} /></button>
+                {:else if isAudioTrack(track)}
+                  <span>WAV</span>
+                  <button title="Add WAV clip to {track.name}" onclick={() => onAddClip(track.id)}><Plus size={12} /></button>
+                {/if}
               </div>
             </div>
           </div>
           <div class="track-lane" style:width="{width}px" style:--beat-width="{PIXELS_PER_BEAT}px">
             {#if playheadTick !== null}<div class="arrangement-playhead" style:left="{x(playheadTick)}px" aria-hidden="true"></div>{/if}
-            {#each track.parts as part (part.id)}
-              <button
-                class="vocal-part"
-                class:active={partId === part.id}
-                class:muted={track.mute}
-                style:left="{x(part.tick)}px"
-                style:width="{Math.max(18, x(part.length))}px"
-                aria-label="{part.name}, {part.notes.length} notes"
-                aria-pressed={partId === part.id}
-                onpointerdown={(event) => begin(event, track, part)}
-                onclick={() => onSelect(track.id, part.id)}
-              >
-                <span class="part-name">{part.name}</span>
-                <svg viewBox="0 0 {part.length} 48" preserveAspectRatio="none" aria-hidden="true">
-                  {#each part.notes as note (note.id)}
-                    <rect x={note.tick} y={42 - (note.noteNum - 48) * 0.8} width={note.length} height="3" rx="1" />
-                  {/each}
-                </svg>
-                <span class="resize-grip" aria-hidden="true"></span>
-              </button>
-            {/each}
+            {#if isVocalTrack(track)}
+              {#each track.parts as part (part.id)}
+                <button
+                  class="vocal-part"
+                  class:active={partId === part.id}
+                  class:muted={track.mute}
+                  style:left="{x(part.tick)}px"
+                  style:width="{Math.max(18, x(part.length))}px"
+                  aria-label="{part.name}, {part.notes.length} notes"
+                  aria-pressed={partId === part.id}
+                  onpointerdown={(event) => begin(event, track, part)}
+                  onclick={() => onSelect(track.id, part.id)}
+                >
+                  <span class="part-name">{part.name}</span>
+                  <svg viewBox="0 0 {part.length} 48" preserveAspectRatio="none" aria-hidden="true">
+                    {#each part.notes as note (note.id)}
+                      <rect x={note.tick} y={42 - (note.noteNum - 48) * 0.8} width={note.length} height="3" rx="1" />
+                    {/each}
+                  </svg>
+                  <span class="resize-grip" aria-hidden="true"></span>
+                </button>
+              {/each}
+            {:else if isAudioTrack(track)}
+              {#each track.clips as clip (clip.id)}
+                <button
+                  class="vocal-part audio-clip"
+                  class:active={partId === clip.id}
+                  class:muted={track.mute}
+                  class:missing={missingSources.has(clip.source)}
+                  style:left="{x(clip.tick)}px"
+                  style:width="{Math.max(18, x(clip.length))}px"
+                  aria-label="{clip.name}, {missingSources.has(clip.source) ? 'missing audio file' : 'audio clip'}"
+                  aria-pressed={partId === clip.id}
+                  onpointerdown={(event) => beginClip(event, track, clip)}
+                  onclick={() => onSelect(track.id, clip.id)}
+                >
+                  <span class="part-name"
+                    >{clip.name}{#if missingSources.has(clip.source)}
+                      (missing){/if}</span
+                  >
+                  <div class="audio-wave" aria-hidden="true">
+                    {#each AUDIO_WAVE_LEVELS as level, index (index)}
+                      <span style:height="{level}%"></span>
+                    {/each}
+                  </div>
+                  <span class="resize-grip" aria-hidden="true"></span>
+                </button>
+              {/each}
+            {/if}
           </div>
         </div>
         <ResizeHandle
@@ -225,13 +307,15 @@
       {#if project.tracks.length === 0}
         <div class="empty-arrangement">
           <h3>Start with a voice.</h3>
-          <p>Add a vocal track, then draw the first phrase.</p>
+          <p>Add a vocal track, or import a WAV file as an audio track.</p>
           <button onclick={onAddTrack}><Plus size={15} /> Add vocal track</button>
         </div>
       {/if}
     </div>
   </div>
-  <div class="arrangement-hint">Drag parts to arrange. Drag their right edge to resize. Move between tracks to change the singer.</div>
+  <div class="arrangement-hint">
+    Drag parts and clips to arrange. Drag their right edge to resize. Move between matching tracks to change lanes.
+  </div>
 </section>
 
 <style>
@@ -408,6 +492,18 @@
   .vocal-part.muted {
     opacity: 0.45;
   }
+  .audio-clip {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    color: var(--text);
+  }
+  .audio-clip.active {
+    outline-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+  .audio-clip.missing {
+    border-color: var(--bad);
+  }
   .part-name {
     display: block;
     height: 22px;
@@ -423,6 +519,20 @@
     width: 100%;
     height: 39px;
     fill: #c0e4c9;
+  }
+  .audio-wave {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: calc(100% - 22px);
+    padding: 4px 8px;
+    overflow: hidden;
+  }
+  .audio-wave span {
+    flex: 1;
+    min-width: 2px;
+    background: var(--accent);
+    opacity: 0.75;
   }
   .resize-grip {
     position: absolute;

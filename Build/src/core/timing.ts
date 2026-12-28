@@ -9,13 +9,9 @@ interface Segment extends TempoEvent {
   secondsPerTick: number;
 }
 
-/** Piecewise musical time conversion. */
 export class TempoMap {
   private readonly segments: Segment[];
 
-  /** Build a sorted tempo map at the supplied ticks-per-quarter resolution.
-   * Missing initial tempo defaults to 120 BPM. Invalid or duplicate events throw RangeError.
-   */
   constructor(events: readonly TempoEvent[], resolution: number) {
     integerInRange(resolution, "resolution", 1);
     const sorted = events.map((event) => ({ ...event })).sort((a, b) => a.tick - b.tick);
@@ -45,21 +41,18 @@ export class TempoMap {
     return elementAt(this.segments, low);
   }
 
-  /** Convert a nonnegative tick, including fractional ticks, to seconds. Throws on invalid time. */
   secondsAt(tick: number): number {
     finiteInRange(tick, "tick", 0, Number.MAX_SAFE_INTEGER);
     const segment = this.segmentAt(tick, "tick");
     return finiteInRange(segment.seconds + (tick - segment.tick) * segment.secondsPerTick, "time", 0);
   }
 
-  /** Convert nonnegative seconds to fractional ticks. Throws on invalid or unrepresentable time. */
   tickAt(seconds: number): number {
     finiteInRange(seconds, "seconds", 0);
     const segment = this.segmentAt(seconds, "seconds");
     return finiteInRange(segment.tick + (seconds - segment.seconds) / segment.secondsPerTick, "tick", 0, Number.MAX_SAFE_INTEGER);
   }
 
-  /** Return BPM at a nonnegative tick; throws on invalid coordinates. */
   tempoAt(tick: number): number {
     finiteInRange(tick, "tick", 0, Number.MAX_SAFE_INTEGER);
     return this.segmentAt(tick, "tick").tempo;

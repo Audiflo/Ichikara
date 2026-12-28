@@ -21,7 +21,6 @@ function matchAt(segments: readonly string[], index: number, entries: readonly R
   return entries.find((entry) => entry.segments.every((segment, offset) => segments[index + offset] === segment));
 }
 
-/** Converts a phoneme sequence between notations using IPA segments as the intermediate representation. */
 export function convert(input: string | readonly string[], options: ConvertOptions): string[] {
   const registry = options.registry ?? defaultRegistry;
   const source = registry.get(options.from);

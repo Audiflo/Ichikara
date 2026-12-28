@@ -1,7 +1,9 @@
-import { createProject, addTrack, addPart } from "../../src/project/document";
-import { projectToUfData, ufDataToProject } from "../../src/project/interchange";
+import { createProject, addTrack, addPart, addAudioTrack, addAudioClip } from "../../src/project/document";
+import { projectToUfData, ufDataToProject, importWavFile } from "../../src/project/interchange";
 import { chitoseChika } from "../../src/voices";
 import { elementAt } from "../../src/core/validation";
+import { isAudioTrack, isVocalTrack } from "../../src/project/types";
+import { encodeWav } from "../../src/core/dsp/wav";
 
 describe("song interchange", () => {
   it("preserves every track, region placement, tempo, meter and explicit phoneme", () => {
@@ -25,8 +27,33 @@ describe("song interchange", () => {
     ]);
     const restored = ufDataToProject(data, "jp", id);
     expect(restored.tracks.map((track) => track.name)).toEqual(["Lead", "Harmony"]);
-    expect(elementAt(elementAt(elementAt(restored.tracks, 1).parts, 0).notes, 0).phonemes).toEqual(["a"]);
+    const restoredTrack = elementAt(restored.tracks, 1);
+    if (!isVocalTrack(restoredTrack)) throw new Error("Interchange import must produce vocal tracks");
+    expect(elementAt(elementAt(restoredTrack.parts, 0).notes, 0).phonemes).toEqual(["a"]);
     expect(restored.meters[1]).toEqual({ tick: 1920, numerator: 3, denominator: 4 });
     expect(restored.tempos[1]).toEqual({ tick: 1920, tempo: 90 });
+  });
+
+  it("rejects interchange export of audio tracks instead of silently dropping them", () => {
+    let counter = 0;
+    const id = () => `audio-export-${counter++}`;
+    const project = createProject("With Audio", id);
+    addTrack(project, "Vocal", chitoseChika, "jp", id);
+    const audio = addAudioTrack(project, "Backing", id);
+    addAudioClip(audio, "Beat", "beat.wav", 0, 480, id);
+    expect(() => projectToUfData(project)).toThrow(/audio tracks/i);
+  });
+
+  it("imports a WAV file as a single audio track referencing the file name", async () => {
+    const wav = encodeWav([{ data: [new Float32Array(8000)], sampleRate: 8000, startSample: 0, channels: 1 }]);
+    const file = new File([wav], "backing.wav", { type: "audio/wav" });
+    let counter = 0;
+    const project = await importWavFile(file, () => `wav-import-${counter++}`);
+    const track = elementAt(project.tracks, 0);
+    if (!isAudioTrack(track)) throw new Error("Expected an audio track");
+    expect(track.name).toBe("Audio 1");
+    expect(elementAt(track.clips, 0).name).toBe("backing");
+    expect(elementAt(track.clips, 0).source).toBe("backing.wav");
+    expect(elementAt(track.clips, 0).length).toBe(960);
   });
 });

@@ -131,9 +131,9 @@ describe("buildVoicebank integration (real languages)", () => {
     const vcv = language.reclist?.("vcv") ?? [];
     expect(cv.length).toBeGreaterThan(0);
     for (const entry of cv) {
-      expect(vcv.filter((candidate) => candidate.alias === `- ${entry.alias}`)).toEqual([
-        { alias: `- ${entry.alias}`, phonemes: entry.phonemes },
-      ]);
+      expect(vcv.filter((candidate) => candidate.alias === `- ${entry.alias}`).map(({ alias, phonemes }) => ({ alias, phonemes }))).toEqual(
+        [{ alias: `- ${entry.alias}`, phonemes: entry.phonemes }],
+      );
     }
     expect(vcv).toContainEqual({ alias: "a -", phonemes: ["a"] });
     expect(vcv).toContainEqual({ alias: "a ka", phonemes: ["a", "k", "a"] });
@@ -231,5 +231,85 @@ describe("voicebank output validation", () => {
 
   it.each(["a,b", "a=b", "a\nb", ""])("rejects malformed oto alias %j", (alias) => {
     expect(() => buildVoicebank({ ...options, language: fakeLang([{ alias, phonemes: ["a"] }]) })).toThrow(/alias/i);
+  });
+});
+
+function pcm16(wav: ArrayBuffer): Float32Array {
+  const view = new DataView(wav);
+  const frames = Math.floor((wav.byteLength - 44) / 2);
+  const out = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) out[i] = view.getInt16(44 + i * 2, true) / 32768;
+  return out;
+}
+
+function rms(samples: Float32Array, start: number, end: number): number {
+  let sum = 0;
+  for (let i = start; i < Math.min(end, samples.length); i++) {
+    const v = elementAt(samples, i);
+    sum += v * v;
+  }
+  return Math.sqrt(sum / Math.max(1, Math.min(end, samples.length) - start));
+}
+
+describe("voicebank OpenUTAU metadata and sample startup", () => {
+  function slice(lang: LanguageModule, style: "cv" | "vcv", pick: (e: ReclistEntry) => boolean): LanguageModule {
+    const entries = (lang.reclist?.(style) ?? []).filter(pick);
+    return { ...lang, reclist: () => entries };
+  }
+
+  it("emits character.yaml for OpenUTAU with phonemizer and artwork references", () => {
+    const language = slice(japanese, "vcv", (e) => e.alias === "- a");
+    const plain = buildVoicebank({ language, voice: chitoseChika, style: "vcv" });
+    expect(plain.characterYaml).toBe(
+      "singer_type: classic\ntext_file_encoding: utf-8\ndefault_phonemizer: OpenUtau.Plugin.Builtin.JapaneseVCVPhonemizer\n",
+    );
+    const withArt = buildVoicebank({
+      language,
+      voice: chitoseChika,
+      style: "vcv",
+      artwork: { icon: "icon.png", portrait: "portrait.png" },
+    });
+    expect(withArt.characterYaml).toContain("image: icon.png\nportrait: portrait.png\n");
+    expect(buildVoicebank({ language, voice: chitoseChika, style: "cv" }).characterYaml).not.toContain("default_phonemizer");
+    expect(() => buildVoicebank({ language, voice: chitoseChika, style: "vcv", artwork: { icon: "a: b" } })).toThrow(/artwork/i);
+  });
+
+  it("exports lowercase n nasal and breath aliases sharing their samples", () => {
+    const language = slice(japanese, "vcv", (e) => e.alias === "- N" || e.alias === "a N" || e.alias === "- br");
+    const bundle = buildVoicebank({ language, voice: chitoseChika, style: "vcv" });
+    expect(bundle.samples).toHaveLength(3);
+    const lines = bundle.otoIni.trim().split("\n");
+    expect(lines).toHaveLength(bundle.samples.reduce((count, s) => count + 1 + s.extraAliases.length, 0));
+    const aliases = lines.map((line) => line.split("=")[1]?.split(",")[0]);
+    for (const alias of ["- N", "a N", "- n", "a n", "- br", "br", "a br", "息", "吸", "R"]) {
+      expect(aliases).toContain(alias);
+    }
+    const nLine = lines.find((line) => line.startsWith("__N.wav=- n,"));
+    const upperLine = lines.find((line) => line.startsWith("__N.wav=- N,"));
+    expect(nLine).toBeDefined();
+    expect(upperLine).toBeDefined();
+    expect(nLine?.split(",").slice(1)).toEqual(upperLine?.split(",").slice(1));
+  });
+
+  it("starts vowel samples in steady oscillation by trimming the rendered pre-roll", () => {
+    const bundle = buildVoicebank({
+      language: fakeLang([{ alias: "a", phonemes: ["a"] }]),
+      voice: chitoseChika,
+      style: "cv",
+    });
+    const samples = pcm16(elementAt(bundle.samples, 0).wav);
+    expect(samples).toHaveLength(44100);
+    const head = rms(samples, 0, Math.round(0.005 * 44100));
+    const body = rms(samples, Math.round(0.01 * 44100), Math.round(0.03 * 44100));
+    expect(head).toBeGreaterThan(body * 0.75);
+  });
+
+  it("keeps the breath sample quieter than a sung vowel", () => {
+    const language = slice(japanese, "cv", (e) => e.alias === "a" || e.alias === "br");
+    const bundle = buildVoicebank({ language, voice: chitoseChika, style: "cv" });
+    const vowel = bundle.samples.find((s) => s.alias === "a");
+    const breath = bundle.samples.find((s) => s.alias === "br");
+    if (!vowel || !breath) throw new Error("Voicebank must contain vowel and breath samples");
+    expect(rms(pcm16(breath.wav), 0, 44100)).toBeLessThan(rms(pcm16(vowel.wav), 0, 44100) * 0.6);
   });
 });

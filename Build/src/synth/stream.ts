@@ -7,7 +7,6 @@ import { elementAt, integerInRange } from "../core/validation";
 import { TempoMap } from "../core/timing";
 import { renderNote, type RenderState } from "./renderer";
 
-/** Per-note voice selection for live parameter updates. */
 export interface StreamScoreOptions {
   voiceForNote?: (note: Note, startSample: number) => VoiceConfig | undefined;
 }
@@ -28,9 +27,6 @@ function continuationSource(note: Note, lang: LanguageModule): string | undefine
   return undefined;
 }
 
-/** Render notes in absolute tick order, integrating tempo changes through notes and gaps.
- * Input notes and tempos are not mutated. Unknown voices/languages and invalid timing throw.
- */
 export async function* streamScore(
   score: Score,
   voiceInput?: string | VoiceConfig,

@@ -13,7 +13,6 @@ export class UnknownPhonemeError extends Error {
   }
 }
 
-/** Raised when a conversion references a notation that is not in the registry. */
 export class UnknownNotationError extends Error {
   readonly notation: NotationId;
 

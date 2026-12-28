@@ -1,7 +1,6 @@
 import type { AudioChunk } from "./types";
 import { elementAt, integerInRange } from "./validation";
 
-/** Validate channel layout and timeline metadata; return the frame count or throw RangeError. */
 export function validateAudioChunk(chunk: AudioChunk): number {
   integerInRange(chunk.sampleRate, "sampleRate", 1);
   integerInRange(chunk.startSample, "startSample", 0);
@@ -15,7 +14,6 @@ export function validateAudioChunk(chunk: AudioChunk): number {
   return length;
 }
 
-/** Mix compatible chunks on their absolute sample timeline; reject invalid layouts or rates. */
 export function mixAudioChunks(chunks: readonly AudioChunk[], emptyChannels = 2): AudioChunk {
   const first = chunks[0];
   const sampleRate = first?.sampleRate ?? 44100;

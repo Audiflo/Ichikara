@@ -113,7 +113,6 @@ function stripStressDigits(token: string): string {
   return token.slice(0, end);
 }
 
-/** ARPAbet with optional CMU stress digits, normalized to uppercase symbols. */
 export const arpabet: NotationDefinition = {
   id: ARPABET,
   toIpa,

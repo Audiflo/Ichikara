@@ -17,7 +17,6 @@ export function getLanguage(id: string): LanguageModule | undefined {
   return registry.get(id.toLowerCase());
 }
 
-/** List the distinct registered language modules, with alias keys collapsed. */
 export function listLanguages(): LanguageModule[] {
   return [...new Set(registry.values())];
 }

@@ -587,6 +587,14 @@ function resolveAccents(lyrics: string[]): (number | undefined)[] {
 }
 
 const CV_VOWELS = ["a", "i", "u", "e", "o"];
+const MORAIC_NASAL = "N";
+const MORAIC_NASAL_LOWER_ALIAS = "n";
+const BREATH_PHONEME = "h";
+const BREATH_ALIASES = ["息", "吸", "R"];
+
+function extraAliasesFor(alias: string): string[] | undefined {
+  return alias === MORAIC_NASAL ? [MORAIC_NASAL_LOWER_ALIAS] : undefined;
+}
 
 function buildJpCv(): ReclistEntry[] {
   const map = new Map<string, ReclistEntry>();
@@ -597,22 +605,31 @@ function buildJpCv(): ReclistEntry[] {
     }
     const phonemes = romajiToPhonemes(romaji);
     if (phonemes.length === 0) continue;
-    if (!map.has(romaji)) map.set(romaji, { alias: romaji, phonemes });
+    if (!map.has(romaji)) {
+      const extras = extraAliasesFor(romaji);
+      map.set(romaji, { alias: romaji, phonemes, ...(extras ? { extraAliases: extras } : {}) });
+    }
   }
+  map.set("br", { alias: "br", phonemes: [BREATH_PHONEME], extraAliases: BREATH_ALIASES });
   return [...map.values()];
 }
 
 function buildJpVcv(): ReclistEntry[] {
   const out: ReclistEntry[] = [];
   const cv = buildJpCv();
-  const morae = cv.filter((e) => e.phonemes[0] !== undefined && !CV_VOWELS.includes(e.phonemes[0]));
+  const morae = cv.filter((e) => e.phonemes[0] !== undefined && !CV_VOWELS.includes(e.phonemes[0])).filter((e) => e.alias !== "br");
 
   for (const v of CV_VOWELS) {
     out.push({ alias: `- ${v}`, phonemes: [v] });
     out.push({ alias: `${v} -`, phonemes: [v] });
   }
   for (const m of morae) {
-    out.push({ alias: `- ${m.alias}`, phonemes: [...m.phonemes] });
+    const extras = extraAliasesFor(m.alias);
+    out.push({
+      alias: `- ${m.alias}`,
+      phonemes: [...m.phonemes],
+      ...(extras ? { extraAliases: extras.map((a) => `- ${a}`) } : {}),
+    });
   }
   for (const v1 of CV_VOWELS) {
     for (const v2 of CV_VOWELS) {
@@ -621,9 +638,19 @@ function buildJpVcv(): ReclistEntry[] {
   }
   for (const v of CV_VOWELS) {
     for (const m of morae) {
-      out.push({ alias: `${v} ${m.alias}`, phonemes: [v, ...m.phonemes] });
+      const extras = extraAliasesFor(m.alias);
+      out.push({
+        alias: `${v} ${m.alias}`,
+        phonemes: [v, ...m.phonemes],
+        ...(extras ? { extraAliases: extras.map((a) => `${v} ${a}`) } : {}),
+      });
     }
   }
+  out.push({
+    alias: "- br",
+    phonemes: [BREATH_PHONEME],
+    extraAliases: ["br", ...CV_VOWELS.map((v) => `${v} br`), ...BREATH_ALIASES],
+  });
   return out;
 }
 
@@ -651,16 +678,8 @@ export const japanese: LanguageModule = {
     const { kana, han, total } = countScripts(lyrics);
     if (kana > 0) return Math.min(1, 0.5 + kana / Math.max(1, total));
     if (han > 0) return 0.3;
-    const {
-      romajiRatio,
-      pinyinRatio,
-      romajiSegments,
-      pinyinSegments,
-      romajiExclusive,
-      pinyinExclusive,
-      romajiMarkers,
-      latinTokens,
-    } = romanizationStats(lyrics);
+    const { romajiRatio, pinyinRatio, romajiSegments, pinyinSegments, romajiExclusive, pinyinExclusive, romajiMarkers, latinTokens } =
+      romanizationStats(lyrics);
     if (latinTokens === 0 || romajiRatio < ROMANIZATION_THRESHOLD) return 0;
     const exclusive = (0.12 * (romajiExclusive - pinyinExclusive)) / latinTokens;
     const markers = (0.06 * romajiMarkers) / latinTokens;

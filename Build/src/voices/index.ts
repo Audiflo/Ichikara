@@ -35,14 +35,12 @@ export const chitoseRen: VoiceConfig = {
 
 export const chitoseVoices: readonly VoiceConfig[] = [chitoseChika, chitoseSho, chitoseRen];
 
-/** Partial voice configuration; nested parameter groups are merged with the defaults. */
 export type VoiceOverrides = Partial<Omit<VoiceConfig, "glottal" | "formant" | "vibrato">> & {
   glottal?: Partial<VoiceConfig["glottal"]>;
   formant?: Partial<VoiceConfig["formant"]>;
   vibrato?: Partial<VoiceConfig["vibrato"]>;
 };
 
-/** Build an independent voice by merging overrides with the default parameter groups. */
 export function buildVoice(overrides: VoiceOverrides = {}): VoiceConfig {
   return {
     name: "Custom",

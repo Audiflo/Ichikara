@@ -1,10 +1,28 @@
-import { createProject, addTrack, addPart, projectFromScore, parseProject, serializeProject } from "../../src/project/document";
+import {
+  createProject,
+  addTrack,
+  addPart,
+  addAudioTrack,
+  addAudioClip,
+  projectFromScore,
+  projectFromWav,
+  parseProject,
+  serializeProject,
+} from "../../src/project/document";
+import { encodeWav } from "../../src/core/dsp/wav";
+import { isAudioTrack } from "../../src/project/types";
 import { chitoseChika } from "../../src/voices";
 import { elementAt } from "../../src/core/validation";
+import { isVocalTrack, type Track, type VocalTrack } from "../../src/project/types";
 
 function ids(): () => string {
   let next = 0;
   return () => `id-${next++}`;
+}
+
+function vocal(track: Track): VocalTrack {
+  if (!isVocalTrack(track)) throw new Error("Expected a vocal track");
+  return track;
 }
 
 describe("native projects", () => {
@@ -74,7 +92,7 @@ describe("native projects", () => {
       "en",
       ids(),
     );
-    const track = elementAt(project.tracks, 0);
+    const track = vocal(elementAt(project.tracks, 0));
     track.gain = 0.75;
     track.pan = -0.25;
     track.solo = true;
@@ -93,7 +111,7 @@ describe("native projects", () => {
     addPart(third, "Verse", 0, 480, id);
 
     const restored = parseProject(serializeProject(project));
-    expect(restored.tracks.map((track) => track.language)).toEqual(["ja", "en", "cmn"]);
+    expect(restored.tracks.map((track) => vocal(track).language)).toEqual(["ja", "en", "cmn"]);
     expect(restored).toEqual(project);
   });
 
@@ -112,7 +130,7 @@ describe("native projects", () => {
       "jp",
       ids(),
     );
-    const part = elementAt(elementAt(project.tracks, 0).parts, 0);
+    const part = elementAt(vocal(elementAt(project.tracks, 0)).parts, 0);
     expect(project.resolution).toBe(96);
     expect(part.notes.map((note) => note.tick)).toEqual([0, 96, 240]);
     expect(new Set(part.notes.map((note) => note.id)).size).toBe(3);
@@ -147,7 +165,7 @@ describe("native projects", () => {
       "jp",
       ids(),
     );
-    const part = elementAt(elementAt(project.tracks, 0).parts, 0);
+    const part = elementAt(vocal(elementAt(project.tracks, 0)).parts, 0);
     const note = elementAt(part.notes, 0);
     const originalId = note.id;
     note.id = part.id;
@@ -158,5 +176,59 @@ describe("native projects", () => {
     delete note.pitchBend;
     note.tick = part.length;
     expect(() => serializeProject(project)).toThrow(/part/i);
+  });
+
+  it("round trips audio tracks, clips, trims, and mix settings", () => {
+    const id = ids();
+    const project = createProject("With Audio", id);
+    addTrack(project, "Lead", chitoseChika, "jp", id);
+    const audio = addAudioTrack(project, "Backing", id);
+    audio.pan = -0.5;
+    audio.gain = 0.8;
+    const clip = addAudioClip(audio, "Drums", "drums.wav", 960, 1920, id, {
+      offsetSamples: 441,
+      gain: 0.75,
+      fadeInSeconds: 0.02,
+      fadeOutSeconds: 0.05,
+    });
+    expect(project.version).toBe(2);
+
+    const restored = parseProject(serializeProject(project));
+    expect(restored.version).toBe(2);
+    const restoredAudio = elementAt(restored.tracks, 1);
+    if (!isAudioTrack(restoredAudio)) throw new Error("Expected an audio track");
+    expect(restoredAudio).toEqual(audio);
+    expect(elementAt(restoredAudio.clips, 0)).toEqual(clip);
+  });
+
+  it("creates an audio project from WAV bytes with a clip spanning the decoded duration", () => {
+    const wav = encodeWav([{ data: [new Float32Array(4410)], sampleRate: 44100, startSample: 0, channels: 1 }]);
+    const project = projectFromWav(wav, "Theme", "theme.wav", ids());
+    expect(project.version).toBe(2);
+    const track = elementAt(project.tracks, 0);
+    if (!isAudioTrack(track)) throw new Error("Expected an audio track");
+    expect(elementAt(track.clips, 0)).toEqual({
+      id: "id-2",
+      name: "Theme",
+      source: "theme.wav",
+      tick: 0,
+      length: 96,
+    });
+  });
+
+  it("rejects audio tracks in version 1 documents and invalid clip fields", () => {
+    const id = ids();
+    const project = createProject("Legacy", id);
+    addAudioTrack(project, "Backing", id);
+    project.version = 1;
+    expect(() => serializeProject(project)).toThrow(/version 2/i);
+
+    project.version = 2;
+    const audio = elementAt(project.tracks, 0);
+    if (!isAudioTrack(audio)) throw new Error("Expected an audio track");
+    expect(() => addAudioClip(audio, "Bad", "  ", 0, 480, id)).toThrow(/source/i);
+    expect(() => addAudioClip(audio, "Bad", "a.wav", -1, 480, id)).toThrow(/tick/i);
+    expect(() => addAudioClip(audio, "Bad", "a.wav", 0, 480, id, { gain: -1 })).toThrow(/gain/i);
+    expect(() => addAudioClip(audio, "Bad", "a.wav", 0, 480, id, { fadeInSeconds: -1 })).toThrow(/fadeInSeconds/i);
   });
 });

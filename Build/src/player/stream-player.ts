@@ -2,10 +2,8 @@ import type { AudioChunk } from "../core/types";
 import { mixAudioChunks, validateAudioChunk } from "../core/audio";
 import { elementAt, finiteInRange } from "../core/validation";
 
-/** User-visible transport state. */
 export type PlayerState = "idle" | "playing" | "paused";
 
-/** Transport, scheduling, completion, and failure notifications. */
 export type PlayerEvent =
   | { type: "stateChange"; state: PlayerState }
   | { type: "progress"; renderedSamples: number; bufferAhead: number }
@@ -13,7 +11,6 @@ export type PlayerEvent =
   | { type: "bufferUnderrun"; bufferAhead: number }
   | { type: "error"; error: Error };
 
-/** Playback gain, context sample rate, and initial buffered duration in seconds. */
 export interface PlayOptions {
   volume?: number;
   sampleRate?: number;
@@ -90,21 +87,16 @@ function waitForPlaybackEnd(playback: Playback): Promise<void> {
   });
 }
 
-/** Schedule streamed audio on its absolute timeline with independently owned playback sessions.
- * See https://developer.mozilla.org/en-US/docs/Web/API/AudioContext
- */
 export class StreamPlayer {
   private playback: Playback | null = null;
   private state: PlayerState = "idle";
   private listeners = new Set<(event: PlayerEvent) => void>();
 
-  /** Set current output gain in [0, 1]; throw RangeError for invalid gain. */
   setVolume(volume: number): void {
     finiteInRange(volume, "volume", 0, 1);
     if (this.playback?.gain) this.playback.gain.gain.value = volume;
   }
 
-  /** Set one track's gain without re-rendering its audio. */
   setTrackVolume(trackId: string, volume: number): void {
     finiteInRange(volume, "track volume", 0, MAX_TRACK_GAIN);
     const playback = this.playback;
@@ -114,7 +106,6 @@ export class StreamPlayer {
     this.applyMixerGain(playback, mixer);
   }
 
-  /** Mute or unmute one track while playback continues. */
   setTrackMute(trackId: string, muted: boolean): void {
     const playback = this.playback;
     const mixer = playback?.mixers.get(trackId);
@@ -123,7 +114,6 @@ export class StreamPlayer {
     this.applyMixerGain(playback, mixer);
   }
 
-  /** Solo one track, or clear solo with null. */
   setSolo(trackId: string | null): void {
     const playback = this.playback;
     if (!playback) return;
@@ -131,7 +121,6 @@ export class StreamPlayer {
     for (const mixer of playback.mixers.values()) this.applyMixerGain(playback, mixer);
   }
 
-  /** Set one track's stereo position in [-1, 1]. */
   setTrackPan(trackId: string, pan: number): void {
     finiteInRange(pan, "track pan", -1, 1);
     const playback = this.playback;
@@ -140,21 +129,16 @@ export class StreamPlayer {
     if (mixer.panner) mixer.panner.pan.value = pan;
   }
 
-  /** Read the current transport state. */
   get currentState(): PlayerState {
     return this.state;
   }
 
-  /** Elapsed song seconds from the AudioContext clock, frozen by suspension and zero before playback.
-   * Reads never infer position from rendered buffers or wall-clock time.
-   */
   get currentTime(): number {
     const playback = this.playback;
     if (!playback?.ctx || this.state === "idle") return 0;
     return Math.max(0, playback.ctx.currentTime - playback.startTime);
   }
 
-  /** Subscribe to transport events; return an unsubscribe function. */
   on(listener: (event: PlayerEvent) => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -293,9 +277,6 @@ export class StreamPlayer {
     if (playback.batchDuration >= BATCH_SECONDS) this.flush(playback);
   }
 
-  /** Play an async audio source, replacing prior playback. Settle after completion or cancellation.
-   * Errors are delivered through the error event. Options override positional gain and sample rate.
-   */
   async play(stream: AsyncIterable<AudioChunk>, volume = 0.8, sampleRate?: number, options: PlayOptions = {}): Promise<void> {
     this.stop();
     const playback: Playback = {
@@ -377,7 +358,6 @@ export class StreamPlayer {
     }
   }
 
-  /** Pause the active AudioContext; report suspension failures through error events. */
   pause(): void {
     const playback = this.playback;
     if (this.state !== "playing" || !playback?.ctx) return;
@@ -389,7 +369,6 @@ export class StreamPlayer {
     });
   }
 
-  /** Resume paused audio; report failures and preserve the paused transport state. */
   resume(): void {
     const playback = this.playback;
     if (this.state !== "paused" || !playback?.ctx) return;
@@ -401,7 +380,6 @@ export class StreamPlayer {
     });
   }
 
-  /** Abort active consumption, fade output, and close its context without affecting later plays. */
   stop(): void {
     const playback = this.playback;
     if (!playback) return;

@@ -1,11 +1,5 @@
 import { resolveVoiceParameters, scaleVoice, streamScore, streamProject, type VoiceConfig } from "@audiflo/ichikara";
-import {
-  RENDER_QUEUE_CAPACITY,
-  type RenderJob,
-  type RenderRequest,
-  type RenderResponse,
-  type VoiceParameters,
-} from "./render-protocol";
+import { RENDER_QUEUE_CAPACITY, type RenderJob, type RenderRequest, type RenderResponse, type VoiceParameters } from "./render-protocol";
 
 interface VoiceOverride {
   baseVoice: VoiceConfig;
@@ -57,6 +51,11 @@ async function runJob(job: RenderJob): Promise<void> {
         ? streamProject(job.project, sampleRate, {
             applyMix: job.applyMix ?? true,
             voiceForTrack,
+            resolveAudio: (source) => {
+              const bytes = job.audioSources?.[source];
+              if (!bytes) throw new Error(`Audio file "${source}" is not loaded. Use "Link WAV files" to attach it.`);
+              return bytes;
+            },
           })
         : streamScore(job.score, job.voice, job.langId);
     for await (const chunk of stream) {

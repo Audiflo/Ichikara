@@ -59,15 +59,12 @@ ya yan yang yao ye yi yin ying yo yong you yu yuan yue yun
 za ze zei zen zeng zai zan zang zao zha zhai zhan zhang zhao zhe zhei zhen zheng zhi zhong zhou
 zhu zhua zhuai zhuan zhuang zhui zhun zhuo zi zong zou zu zuan zui zun zuo
 `;
-/** All tone-less Mandarin pinyin syllables recognized by the language modules. */
 export const PINYIN_SYLLABLES = new Set(PINYIN_SYLLABLE_SOURCE.trim().split(/\s+/));
 
 const MAX_SYLLABLE_LENGTH = 6;
 
-/** Minimum fraction of Latin tokens that must fit a romanization to score it. */
 export const ROMANIZATION_THRESHOLD = 0.6;
 
-/** Script composition of a set of lyrics, counting each script's characters. */
 export interface ScriptCounts {
   kana: number;
   han: number;
@@ -97,12 +94,6 @@ interface Segmentation {
   segments: string[];
 }
 
-/** Fewest inventory syllables covering a Latin token, with the chosen syllables.
- *
- *  Doubled letters collapse first so sokuon (`kk`) and long vowels (`ou`) do not
- *  need separate inventory entries. Ties prefer the longer final syllable, which
- *  keeps segmentations such as `shi` rather than `s` + `hi`.
- */
 function segmentToken(token: string, syllables: ReadonlySet<string>): Segmentation | null {
   const normalized = token.replace(/(.)\1/g, "$1");
   const best: (Segmentation | null)[] = Array.from({ length: normalized.length + 1 }, () => null);
@@ -125,7 +116,6 @@ function segmentToken(token: string, syllables: ReadonlySet<string>): Segmentati
   return best[normalized.length] ?? null;
 }
 
-/** How strongly Latin-script lyrics fit romaji and pinyin syllable patterns. */
 export interface RomanizationStats {
   romajiRatio: number;
   pinyinRatio: number;
