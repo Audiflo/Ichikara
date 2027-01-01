@@ -1,6 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { clearHnsepCaches } from "../src/export/hnsep-cache";
 import { buildVoicebank } from "../src/export/voicebank";
 import { getLanguage } from "../src/langs";
 import { getVoice, chitoseChika, chitoseSho } from "../src/voices";
@@ -14,15 +15,20 @@ function parseFlags(argv: string[]): Record<string, string> {
   const flags: Record<string, string> = {};
   for (let i = 0; i < argv.length; i++) {
     const a = elementAt(argv, i);
-    if (a.startsWith("--")) {
-      const key = a.slice(2);
-      const next = argv[i + 1];
-      if (next && !next.startsWith("--")) {
-        flags[key] = next;
-        i++;
-      } else {
-        flags[key] = "true";
-      }
+    if (a === "--") continue;
+    if (!a.startsWith("--")) continue;
+    const body = a.slice(2);
+    const eq = body.indexOf("=");
+    if (eq !== -1) {
+      flags[body.slice(0, eq)] = body.slice(eq + 1);
+      continue;
+    }
+    const next = argv[i + 1];
+    if (next !== undefined && next !== "--" && !next.startsWith("--")) {
+      flags[body] = next;
+      i++;
+    } else {
+      flags[body] = "true";
     }
   }
   return flags;
@@ -57,14 +63,19 @@ const outDir = flags["out"] ?? resolve(buildRoot, "voicebank", `${voice.name}-${
 console.log(`[build-voicebank] language=${lang.id} style=${style} voice=${voice.name} pitch=${pitch}`);
 console.log(`[build-voicebank] output=${outDir}`);
 
-const bundle = buildVoicebank({ language: lang, voice, style, pitch });
-
 mkdirSync(outDir, { recursive: true });
+clearHnsepCaches(outDir);
+const artwork: { icon?: string; portrait?: string } = {};
+if (existsSync(resolve(outDir, "icon.png"))) artwork.icon = "icon.png";
+if (existsSync(resolve(outDir, "portrait.png"))) artwork.portrait = "portrait.png";
+const bundle = buildVoicebank({ language: lang, voice, style, pitch, artwork });
+
 writeFileSync(resolve(outDir, "oto.ini"), bundle.otoIni, "utf8");
 writeFileSync(resolve(outDir, "character.txt"), bundle.characterTxt, "utf8");
+writeFileSync(resolve(outDir, "character.yaml"), bundle.characterYaml, "utf8");
 
 for (const sample of bundle.samples) {
   writeFileSync(resolve(outDir, sample.filename), Buffer.from(sample.wav));
 }
 
-console.log(`[build-voicebank] wrote ${bundle.samples.length} samples + oto.ini + character.txt`);
+console.log(`[build-voicebank] wrote ${bundle.samples.length} samples + oto.ini + character.txt + character.yaml`);

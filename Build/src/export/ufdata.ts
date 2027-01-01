@@ -2,7 +2,6 @@ import type { Score } from "../core/types";
 import type { generateUstx, GenerateParams } from "@sevenc-nanashi/utaformatix-ts/base";
 import { elementAt, integerInRange } from "../core/validation";
 
-/** Output format, project title, and pitch-export preferences. */
 export interface ExportOptions {
   format?: string;
   projectName?: string;
@@ -64,9 +63,6 @@ function buildTrackPitch(notes: Score["notes"], scale: number): { ticks: number[
   return { ticks: mergedTicks, values: mergedValues };
 }
 
-/** Convert a score to UtaFormatix's 480-tick timeline; reject invalid resolution or pitch arrays.
- * See https://github.com/sdercolin/utaformatix-data
- */
 export function scoreToUfData(score: Score, options: ExportOptions = {}): ExportData {
   const { projectName = "Untitled" } = options;
   integerInRange(score.resolution, "resolution", 1);
@@ -124,12 +120,10 @@ async function lazyInit(): Promise<void> {
   _generators = Object.fromEntries(Object.entries(FORMAT_GENERATORS).map(([ext, name]) => [ext, m[name]]));
 }
 
-/** Generate one track's project bytes; reject unsupported formats and converter failures. */
 export async function exportScoreToBytes(score: Score, options: ExportOptions = {}): Promise<Uint8Array> {
   return exportUfDataToBytes(scoreToUfData(score, options), options);
 }
 
-/** Generate a complete interchange document. Multi-file formats must be exported as individual tracks. */
 export async function exportUfDataToBytes(ufData: ExportData, options: ExportOptions = {}): Promise<Uint8Array> {
   const fmt = (options.format ?? "ustx").toLowerCase();
 
@@ -152,17 +146,14 @@ export async function exportUfDataToBytes(ufData: ExportData, options: ExportOpt
   return result;
 }
 
-/** Generate a project Blob; propagate conversion errors. */
 export function exportScoreToBlob(score: Score, options: ExportOptions = {}): Promise<Blob> {
   return exportScoreToBytes(score, options).then((bytes) => new Blob([new Uint8Array(bytes)]));
 }
 
-/** Generate an object URL; the caller owns URL.revokeObjectURL after use. */
 export function exportScoreToUrl(score: Score, options: ExportOptions = {}): Promise<string> {
   return exportScoreToBlob(score, options).then((blob) => URL.createObjectURL(blob));
 }
 
-/** Download the generated project in a browser; propagate conversion errors. */
 export function downloadScore(score: Score, options: ExportOptions = {}): Promise<void> {
   const fmt = options.format ?? "ustx";
   const filename = `${options.projectName ?? "Untitled"}.${fmt}`;

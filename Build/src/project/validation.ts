@@ -52,6 +52,30 @@ function validateVoice(value: unknown): void {
   for (const key of ["rate", "depth", "attack"]) number(vibrato[key], `voice.vibrato.${key}`, 0);
 }
 
+function validateVoiceParameters(value: unknown, path: string): void {
+  const params = object(value, path);
+  optionalNumber(params, "gender", path, -1, 1);
+  for (const key of ["breathiness", "tension", "brightness", "vibratoAmount", "oq", "shimmer"]) optionalNumber(params, key, path, 0, 1);
+  optionalNumber(params, "sq", path, Number.EPSILON);
+  optionalNumber(params, "fScale", path, Number.EPSILON);
+  optionalNumber(params, "fShift", path, -MAX_MIDI_NOTE, MAX_MIDI_NOTE);
+  for (const key of ["vRate", "vAttack"]) optionalNumber(params, key, path, 0);
+}
+
+function validatePitchBend(value: unknown, path: string, maxTick: number): void {
+  const pitch = object(value, path);
+  const ticks = array(pitch["ticks"], `${path}.ticks`);
+  const values = array(pitch["values"], `${path}.values`);
+  if (ticks.length !== values.length) throw new RangeError(`${path}.ticks and ${path}.values must have equal lengths`);
+  let previous = -1;
+  for (const [index, coordinate] of ticks.entries()) {
+    const point = number(coordinate, `${path}.tick`, 0, maxTick);
+    if (point <= previous) throw new RangeError(`${path}.ticks must be strictly increasing`);
+    previous = point;
+    number(values[index], `${path}.value`, -MAX_MIDI_NOTE, MAX_MIDI_NOTE);
+  }
+}
+
 function validateNote(value: unknown, partLength: number, identity: (value: unknown) => void): void {
   const note = object(value, "note");
   identity(note["id"]);
@@ -72,26 +96,15 @@ function validateNote(value: unknown, partLength: number, identity: (value: unkn
     for (const key of ["rate", "depth", "attack"]) optionalNumber(vibrato, key, "note.vibratoOverride", 0);
   }
   if (Object.hasOwn(note, "pitchBend")) {
-    const pitch = object(note["pitchBend"], "note.pitchBend");
-    const ticks = array(pitch["ticks"], "pitch ticks");
-    const values = array(pitch["values"], "pitch values");
-    if (ticks.length !== values.length) throw new RangeError("Pitch ticks and values must have equal lengths");
-    let previous = -1;
-    for (const [index, coordinate] of ticks.entries()) {
-      const point = number(coordinate, "pitch tick", 0, length);
-      if (point <= previous) throw new RangeError("Pitch ticks must be strictly increasing");
-      previous = point;
-      number(values[index], "pitch value", -MAX_MIDI_NOTE, MAX_MIDI_NOTE);
-    }
+    validatePitchBend(note["pitchBend"], "note.pitchBend", length);
   }
 }
 
-/** Validate every native document field before use or serialization.
- * Throws TypeError/RangeError with field context. Duplicate identities and unsupported versions are rejected.
- */
 export function validateProject(value: unknown): asserts value is Project {
   const project = object(value, "project");
-  if (project["format"] !== "ichikara" || project["version"] !== 1) throw new TypeError("Unsupported Ichikara project format or version");
+  if (project["format"] !== "ichikara" || (project["version"] !== 1 && project["version"] !== 2)) {
+    throw new TypeError("Unsupported Ichikara project format or version");
+  }
   const seen = new Set<string>();
   const identity = (value: unknown): void => {
     const id = text(value, "id");
@@ -118,23 +131,39 @@ export function validateProject(value: unknown): asserts value is Project {
       }
     }
   }
+  if (Object.hasOwn(project, "voiceDefaults")) {
+    validateVoiceParameters(project["voiceDefaults"], "project.voiceDefaults");
+  }
   for (const value of array(project["tracks"], "tracks")) {
     const track = object(value, "track");
     identity(track["id"]);
     text(track["name"], "track.name", true);
-    text(track["language"], "track.language");
-    validateVoice(track["voice"]);
-    const params = object(track["parameters"], "track.parameters");
-    optionalNumber(params, "gender", "track.parameters", -1, 1);
-    for (const key of ["breathiness", "tension", "brightness", "vibratoAmount", "oq", "shimmer"])
-      optionalNumber(params, key, "track.parameters", 0, 1);
-    optionalNumber(params, "sq", "track.parameters", Number.EPSILON);
-    optionalNumber(params, "fScale", "track.parameters", Number.EPSILON);
-    optionalNumber(params, "fShift", "track.parameters", -MAX_MIDI_NOTE, MAX_MIDI_NOTE);
-    for (const key of ["vRate", "vAttack"]) optionalNumber(params, key, "track.parameters", 0);
+    if (project["version"] === 2 && !Object.hasOwn(track, "kind")) throw new TypeError("track.kind is required in version 2 projects");
+    const kind = Object.hasOwn(track, "kind") ? text(track["kind"], "track.kind") : "vocal";
+    if (kind !== "vocal" && kind !== "audio") throw new TypeError("track.kind must be vocal or audio");
     number(track["gain"], "track.gain", 0, 2);
     number(track["pan"], "track.pan", -1, 1);
     for (const key of ["mute", "solo"]) if (typeof track[key] !== "boolean") throw new TypeError(`track.${key} must be boolean`);
+    if (kind === "audio") {
+      if (project["version"] !== 2) throw new TypeError("Audio tracks require Ichikara project version 2");
+      for (const value of array(track["clips"], "clips")) {
+        const clip = object(value, "clip");
+        identity(clip["id"]);
+        text(clip["name"], "clip.name", true);
+        text(clip["source"], "clip.source");
+        const tick = number(clip["tick"], "clip.tick", 0, MAX_TICK, true);
+        const length = number(clip["length"], "clip.length", 1, MAX_TICK, true);
+        integerInRange(tick + length, "clip end", 1);
+        if (Object.hasOwn(clip, "offsetSamples")) number(clip["offsetSamples"], "clip.offsetSamples", 0, MAX_TICK, true);
+        if (Object.hasOwn(clip, "gain")) number(clip["gain"], "clip.gain", 0, 4);
+        if (Object.hasOwn(clip, "fadeInSeconds")) number(clip["fadeInSeconds"], "clip.fadeInSeconds", 0);
+        if (Object.hasOwn(clip, "fadeOutSeconds")) number(clip["fadeOutSeconds"], "clip.fadeOutSeconds", 0);
+      }
+      continue;
+    }
+    text(track["language"], "track.language");
+    validateVoice(track["voice"]);
+    validateVoiceParameters(track["parameters"], "track.parameters");
     for (const value of array(track["parts"], "parts")) {
       const part = object(value, "part");
       identity(part["id"]);

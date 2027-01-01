@@ -1,22 +1,38 @@
-import type { Project, Score, VoiceConfig } from "@audiflo/ichikara";
+import { scaleVoice, type Project, type Score, type VoiceConfig } from "@audiflo/ichikara";
 
-/** Immutable job snapshot sent over this application's dedicated worker channel. */
+export type VoiceParameters = Parameters<typeof scaleVoice>[1];
+
 export type RenderJob =
-  | { project: Project; sampleRate?: number }
+  | {
+      project: Project;
+      sampleRate?: number;
+      applyMix?: boolean;
+      audioSources?: Record<string, ArrayBuffer>;
+    }
   | {
       score: Score;
       voice: VoiceConfig;
       langId: string;
     };
 
-/** Commands accepted by the render worker. */
-export type RenderRequest = ({ type: "start" } & RenderJob) | { type: "ack" };
+export type RenderRequest =
+  | ({ type: "start" } & RenderJob)
+  | { type: "ack" }
+  | { type: "update"; trackId: string; baseVoice: VoiceConfig; parameters: VoiceParameters };
 
-/** Transferable audio and terminal responses emitted by the render worker. */
 export type RenderResponse =
-  | { type: "chunk"; data: ArrayBuffer[]; startSample: number; sampleRate: number }
+  | {
+      type: "chunk";
+      data: ArrayBuffer[];
+      startSample: number;
+      sampleRate: number;
+      trackId?: string | undefined;
+      trackVolume?: number | undefined;
+      trackPan?: number | undefined;
+      trackMute?: boolean | undefined;
+      trackSolo?: boolean | undefined;
+    }
   | { type: "done" }
   | { type: "error"; error: string };
 
-/** Maximum unconsumed chunks retained between worker and player. */
 export const RENDER_QUEUE_CAPACITY = 6;

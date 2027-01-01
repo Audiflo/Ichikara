@@ -1,4 +1,3 @@
-/** Device-local editor preferences, independent of song data and undo history. */
 export interface EditorPreferences {
   autoScroll: boolean;
   followMode: "page" | "smooth";
@@ -15,7 +14,6 @@ export interface EditorPreferences {
   preBufferSeconds: number;
 }
 
-/** Shared defaults for first launch and the settings reset action. */
 export const defaultPreferences: Readonly<EditorPreferences> = {
   autoScroll: true,
   followMode: "page",
@@ -32,7 +30,6 @@ export const defaultPreferences: Readonly<EditorPreferences> = {
   preBufferSeconds: 0.5,
 };
 
-/** Bounds shared by settings validation and the workspace splitters. */
 export const layoutBounds = {
   inspectorWidth: { min: 220, max: 440 },
   arrangementRatio: { min: 0.2, max: 0.8 },
@@ -72,7 +69,6 @@ function normalize(value: unknown): EditorPreferences {
   return preferences;
 }
 
-/** Restore validated preferences; corrupt JSON or inaccessible storage throws to the UI. */
 export function readPreferences(storage: Pick<Storage, "getItem">): EditorPreferences {
   const source = storage.getItem(PREFERENCES_KEY);
   if (source === null) return { ...defaultPreferences };
@@ -80,7 +76,6 @@ export function readPreferences(storage: Pick<Storage, "getItem">): EditorPrefer
   return normalize(value);
 }
 
-/** Persist only supported preference fields; storage failures propagate to the caller. */
 export function writePreferences(storage: Pick<Storage, "setItem">, preferences: EditorPreferences): void {
   storage.setItem(PREFERENCES_KEY, JSON.stringify(normalize(preferences)));
 }

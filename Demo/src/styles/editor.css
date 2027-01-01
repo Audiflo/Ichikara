@@ -177,6 +177,50 @@
 .voice-settings {
   padding: 12px 6px;
 }
+.track-kind {
+  margin-top: 12px;
+  font-size: 10px;
+  color: var(--accent);
+  letter-spacing: 0.04em;
+}
+.clip-inspector {
+  padding: 4px 16px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.clip-inspector h4 {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text);
+}
+.clip-inspector label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.clip-inspector :is(select, input) {
+  width: 145px;
+  accent-color: var(--accent);
+}
+.clip-source {
+  margin-top: 10px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clip-inspector button,
+.part-empty button {
+  margin-top: 12px;
+}
+.clip-warning {
+  color: var(--bad);
+}
 .inspector-empty {
   padding: 16px;
   color: var(--text-dim);

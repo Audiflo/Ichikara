@@ -1,6 +1,5 @@
 import { writable } from "svelte/store";
 
-/** Named accent available in editor settings. */
 export type AccentPreset = {
   id: string;
   name: string;
@@ -9,7 +8,6 @@ export type AccentPreset = {
 
 const DEFAULT_ACCENT: AccentPreset = { id: "blue", name: "Blue", color: "#89b4f8" };
 
-/** Supported accent palette. */
 export const ACCENTS: readonly AccentPreset[] = [
   DEFAULT_ACCENT,
   { id: "teal", name: "Teal", color: "#79bcb3" },
@@ -34,7 +32,6 @@ function loadAccentId(): string {
   return DEFAULT_ACCENT.id;
 }
 
-/** Current accent preference, persisted when browser storage is available. */
 export const accentId = writable<string>(loadAccentId());
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -48,7 +45,6 @@ function inkFor(hex: string): string {
   return lum > 0.6 ? "#10100f" : "#f6f7fb";
 }
 
-/** Apply a named accent to the document, falling back to the default for unknown IDs. */
 export function applyAccent(id: string): void {
   const a = ACCENTS.find((x) => x.id === id) ?? DEFAULT_ACCENT;
   const root = document.documentElement;

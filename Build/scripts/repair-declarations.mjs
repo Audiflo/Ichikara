@@ -81,7 +81,6 @@ for (const [name, bindings] of [
         };
     z_$$bindings?: ${bindings};
 };`;
-  // Earlier repairs used a replacement string, which collapsed each $$ to $.
   replaceDeclaration(
     resolve(bits, `bits/${component}/components/${component}.svelte.d.ts`),
     [`declare const ${name}: import("svelte").Component<${name}RootProps, {}, ${bindings}>;`, corrected.replaceAll("$$", "$")],

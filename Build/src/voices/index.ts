@@ -10,8 +10,8 @@ export const chitoseChika: VoiceConfig = {
   name: "Chitose Chika",
   sampleRate: 44100,
   channels: 2,
-  glottal: { openQuotient: 0.51, speedQuotient: 2.25, tenseness: 0.5, aspiration: 0.018, power: 0.66, jitter: 0.015, shimmer: 0.03 },
-  formant: { scale: 1.16, shift: 0, bandwidth: 1.02 },
+  glottal: { openQuotient: 0.52, speedQuotient: 2.2, tenseness: 0.48, aspiration: 0.008, power: 0.66, jitter: 0.008, shimmer: 0.015 },
+  formant: { scale: 1.08, shift: 0, bandwidth: 1.08 },
   vibrato: { rate: 5.9, depth: 38, attack: 0.11 },
 };
 
@@ -19,7 +19,7 @@ export const chitoseSho: VoiceConfig = {
   name: "Chitose Sho",
   sampleRate: 44100,
   channels: 2,
-  glottal: { openQuotient: 0.42, speedQuotient: 2.7, tenseness: 0.66, aspiration: 0.009, power: 0.78, jitter: 0.012, shimmer: 0.025 },
+  glottal: { openQuotient: 0.42, speedQuotient: 2.7, tenseness: 0.66, aspiration: 0.006, power: 0.78, jitter: 0.012, shimmer: 0.025 },
   formant: { scale: 0.88, shift: -1, bandwidth: 0.92 },
   vibrato: { rate: 5.0, depth: 26, attack: 0.16 },
 };
@@ -35,14 +35,12 @@ export const chitoseRen: VoiceConfig = {
 
 export const chitoseVoices: readonly VoiceConfig[] = [chitoseChika, chitoseSho, chitoseRen];
 
-/** Partial voice configuration; nested parameter groups are merged with the defaults. */
 export type VoiceOverrides = Partial<Omit<VoiceConfig, "glottal" | "formant" | "vibrato">> & {
   glottal?: Partial<VoiceConfig["glottal"]>;
   formant?: Partial<VoiceConfig["formant"]>;
   vibrato?: Partial<VoiceConfig["vibrato"]>;
 };
 
-/** Build an independent voice by merging overrides with the default parameter groups. */
 export function buildVoice(overrides: VoiceOverrides = {}): VoiceConfig {
   return {
     name: "Custom",
@@ -68,23 +66,29 @@ function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
-export function scaleVoice(
-  voice: VoiceConfig,
-  params: {
-    gender?: number;
-    breathiness?: number;
-    tension?: number;
-    brightness?: number;
-    vibratoAmount?: number;
-    oq?: number;
-    sq?: number;
-    shimmer?: number;
-    fScale?: number;
-    fShift?: number;
-    vRate?: number;
-    vAttack?: number;
-  },
-): VoiceConfig {
+export type VoiceParameters = {
+  gender?: number;
+  breathiness?: number;
+  tension?: number;
+  brightness?: number;
+  vibratoAmount?: number;
+  oq?: number;
+  sq?: number;
+  shimmer?: number;
+  fScale?: number;
+  fShift?: number;
+  vRate?: number;
+  vAttack?: number;
+};
+
+export function resolveVoiceParameters(
+  defaults: VoiceParameters | undefined,
+  overrides: VoiceParameters | undefined,
+): VoiceParameters {
+  return { ...(defaults ?? {}), ...(overrides ?? {}) };
+}
+
+export function scaleVoice(voice: VoiceConfig, params: VoiceParameters): VoiceConfig {
   const {
     gender = 0,
     breathiness = 0.5,

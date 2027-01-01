@@ -90,12 +90,18 @@ export interface AudioChunk {
   sampleRate: number;
   startSample: number;
   channels: number;
+  trackId?: string;
+  trackVolume?: number;
+  trackPan?: number;
+  trackMute?: boolean;
+  trackSolo?: boolean;
 }
 
 export interface ReclistEntry {
   alias: string;
   phonemes: string[];
   filename?: string;
+  extraAliases?: string[];
 }
 
 export type ReclistStyle = "cv" | "vcv";
@@ -105,11 +111,12 @@ export interface LanguageModule {
   name: string;
   phonemes: Map<string, PhonemeDef>;
   lyricToPhonemes(lyric: string): string[];
+  expandPhonemes?(phonemes: readonly string[]): string[];
   resolveAccents?(lyrics: string[]): (number | undefined)[];
   reclist?(style: ReclistStyle): ReclistEntry[];
+  detectLikelihood?(lyrics: readonly string[]): number;
 }
 
-/** Oscillator controls. Aspiration is mixed by the renderer, so it is optional here. */
 export type GlottalSourceParams = {
   f0: number;
   sampleRate: number;
