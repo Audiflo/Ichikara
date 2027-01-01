@@ -2,7 +2,7 @@ name: Create single file Demo
 
 on:
   push:
-    branches: ["*"]
+    branches: ["**"]
   workflow_dispatch:
 
 concurrency:
